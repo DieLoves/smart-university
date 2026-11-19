@@ -44,6 +44,11 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE
     actor integer;
 BEGIN
+    IF TG_OP = 'UPDATE' AND (NEW.course_id IS DISTINCT FROM OLD.course_id
+                          OR NEW.student_id IS DISTINCT FROM OLD.student_id
+                          OR NEW.exam_result_id IS DISTINCT FROM OLD.exam_result_id) THEN
+        RAISE EXCEPTION 'SU_FORBIDDEN: нельзя переносить оценку на другой курс, другому студенту или к другому результату экзамена';
+    END IF;
     IF NEW.exam_result_id IS NOT NULL THEN
         -- Written by the exam functions (Task 7); the result must be finished and match.
         IF NOT EXISTS (
@@ -54,7 +59,7 @@ BEGIN
                AND e.course_id = NEW.course_id
                AND r.status <> 'in_progress'
         ) THEN
-            RAISE EXCEPTION 'SU_NOT_COURSE_TEACHER: результат экзамена не относится к этому студенту и курсу или ещё не завершён';
+            RAISE EXCEPTION 'SU_FORBIDDEN: результат экзамена не относится к этому студенту и курсу или ещё не завершён';
         END IF;
     ELSE
         actor := fn_require_actor();
@@ -83,6 +88,10 @@ DECLARE
     actor integer := fn_require_actor();
     v_course integer;
 BEGIN
+    IF TG_OP = 'UPDATE' AND (NEW.lesson_id IS DISTINCT FROM OLD.lesson_id
+                          OR NEW.student_id IS DISTINCT FROM OLD.student_id) THEN
+        RAISE EXCEPTION 'SU_FORBIDDEN: нельзя переносить отметку посещаемости на другое занятие или другому студенту';
+    END IF;
     SELECT course_id INTO v_course FROM schedule WHERE id = NEW.lesson_id;
     IF fn_actor_role() IS DISTINCT FROM 'admin'
        AND NOT fn_teacher_can_grade(actor, v_course) THEN

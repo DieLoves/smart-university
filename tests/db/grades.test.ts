@@ -228,4 +228,101 @@ describe("grades, attendance, gpa, notifications", () => {
       expect(rows[0]).toEqual({ own: true, other: false });
     });
   });
+
+  test("update cannot re-home a grade (course, student)", async () => {
+    await withTx(appPool, async (c) => {
+      const w = await makeWorld(c);
+      await asActor(c, w.adminUserId);
+      const id = await addGrade(c, w);
+      const sub = await c.query(
+        `INSERT INTO subjects (name, code, credits, hours) VALUES ('Другая ' || $1::text, 'X-' || $1::text, 3, 36)
+         RETURNING id`,
+        [Date.now().toString(36)],
+      );
+      const { rows } = await c.query(
+        `INSERT INTO teacher_subjects (teacher_id, subject_id, group_id, period_id, hours)
+         VALUES ($1, $2, $3, $4, 72) RETURNING id`,
+        [w.otherTeacher.id, sub.rows[0].id, w.group.id, w.period.id],
+      );
+      await asActor(c, w.otherTeacher.userId);
+      await c.query("SAVEPOINT s");
+      await expect(
+        c.query(`UPDATE grades SET course_id = $2 WHERE id = $1`, [id, rows[0].id]),
+      ).rejects.toThrow(/SU_FORBIDDEN/);
+      await c.query("ROLLBACK TO s");
+      await expect(
+        c.query(`UPDATE grades SET student_id = $2 WHERE id = $1`, [id, w.students[1].id]),
+      ).rejects.toThrow(/SU_FORBIDDEN/);
+    });
+  });
+
+  test("other teacher cannot update value of this course grade", async () => {
+    await withTx(appPool, async (c) => {
+      const w = await makeWorld(c);
+      await asActor(c, w.teacher.userId);
+      const id = await addGrade(c, w, { createdBy: w.teacher.userId });
+      await asActor(c, w.otherTeacher.userId);
+      await expect(c.query(`UPDATE grades SET value = 2 WHERE id = $1`, [id])).rejects.toThrow(
+        /SU_NOT_COURSE_TEACHER/,
+      );
+    });
+  });
+
+  test("exam path rejects an in-progress result", async () => {
+    await withTx(appPool, async (c) => {
+      const w = await makeWorld(c);
+      const e = await c.query(
+        `INSERT INTO exams (course_id, kind, title, duration_min, pass_percent, created_by)
+         VALUES ($1, 'exam', 'Экзамен', 30, 50, $2) RETURNING id`,
+        [w.course.id, w.teacher.userId],
+      );
+      const r = await c.query(
+        `INSERT INTO exam_results (exam_id, student_id, attempt_no, deadline_at)
+         VALUES ($1, $2, 1, now() + interval '1 hour') RETURNING id`,
+        [e.rows[0].id, w.students[0].id],
+      );
+      await expect(
+        c.query(
+          `INSERT INTO grades (course_id, student_id, kind, value, exam_result_id, created_by)
+           VALUES ($1, $2, 'final', 5, $3, $4)`,
+          [w.course.id, w.students[0].id, r.rows[0].id, w.adminUserId],
+        ),
+      ).rejects.toThrow(/SU_FORBIDDEN/);
+    });
+  });
+
+  test("attendance: moving to another lesson is rejected", async () => {
+    await withTx(appPool, async (c) => {
+      const w = await makeWorld(c);
+      await asActor(c, w.teacher.userId);
+      const l1 = await addLesson(c, w);
+      const l2 = await addLesson(c, w);
+      const { rows } = await c.query(
+        `INSERT INTO attendance (lesson_id, student_id, status) VALUES ($1, $2, 'present') RETURNING id`,
+        [l1, w.students[0].id],
+      );
+      await expect(
+        c.query(`UPDATE attendance SET lesson_id = $2 WHERE id = $1`, [rows[0].id, l2]),
+      ).rejects.toThrow(/SU_FORBIDDEN/);
+    });
+  });
+
+  test("attendance: student actor rejected, non-enrolled rejected", async () => {
+    await withTx(appPool, async (c) => {
+      const w = await makeWorld(c);
+      const lesson = await addLesson(c, w);
+      const ins = () =>
+        c.query(`INSERT INTO attendance (lesson_id, student_id, status) VALUES ($1, $2, 'present')`, [
+          lesson,
+          w.students[0].id,
+        ]);
+      await asActor(c, w.students[0].userId);
+      await c.query("SAVEPOINT s");
+      await expect(ins()).rejects.toThrow(/SU_NOT_COURSE_TEACHER/);
+      await c.query("ROLLBACK TO s");
+      await c.query(`UPDATE enrollments SET status = 'dropped' WHERE student_id = $1`, [w.students[0].id]);
+      await asActor(c, w.teacher.userId);
+      await expect(ins()).rejects.toThrow(/SU_NOT_ENROLLED/);
+    });
+  });
 });
