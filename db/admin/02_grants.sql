@@ -15,6 +15,16 @@ REVOKE ALL ON SCHEMA public FROM su_app, su_admin, su_teacher, su_reader;
 
 GRANT USAGE ON SCHEMA public TO su_app, su_admin, su_teacher, su_reader;
 
+-- Routines: nothing in the schema is executable by PUBLIC (this includes the pg_trgm
+-- functions, which the app never calls directly; index support functions need no EXECUTE).
+-- Every role gets EXECUTE explicitly below. Routines created by later migrations start closed
+-- too (default privileges), until this script runs again and grants them.
+-- Trigger functions need no EXECUTE at fire time, and everything a SECURITY DEFINER routine
+-- calls is checked against the owner, so the write rules work for su_teacher without grants.
+REVOKE EXECUTE ON ALL FUNCTIONS  IN SCHEMA public FROM PUBLIC;
+REVOKE EXECUTE ON ALL PROCEDURES IN SCHEMA public FROM PUBLIC;
+ALTER DEFAULT PRIVILEGES FOR ROLE su_owner REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+
 -- su_app: the web application. DML on everything + EXECUTE, no DDL.
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO su_app;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO su_app;
@@ -33,10 +43,6 @@ $$;
 -- su_admin: administrator working in psql/pgAdmin. DML on everything.
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO su_admin;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO su_admin;
--- Student archive/restore/transfer procedures (0006_students): su_app via the ALL ROUTINES
--- grant above, su_admin explicitly. Both still need a trusted actor with the admin role.
-GRANT EXECUTE ON PROCEDURE sp_archive_student(integer), sp_restore_student(integer),
-    sp_transfer_student(integer, integer) TO su_admin;
 
 -- Exam attempts are written only by the SECURITY DEFINER exam engine (Task 7): a direct write
 -- could forge a score (and with it a final grade), extend a deadline or delete an attempt.
@@ -54,6 +60,33 @@ GRANT USAGE, SELECT ON SEQUENCE
 
 -- Prisma's migration bookkeeping belongs to the owner only.
 REVOKE ALL ON _prisma_migrations FROM su_app, su_admin, su_teacher, su_reader;
+
+-- Explicit EXECUTE beyond su_app, guarded so the script also runs before a migration exists.
+--   su_admin: the student archive/restore/transfer procedures (0006_students). Like su_app
+--             it still needs a trusted actor with the admin role, which su_admin never has
+--             (fn_current_actor trusts app.user_id only from su_app/su_owner).
+--   su_teacher, su_reader: the helpers called by the reporting views. A function inside a
+--             view is checked against the querying role, not the view owner.
+DO $$
+DECLARE
+    g record;
+BEGIN
+    FOR g IN
+        SELECT * FROM (VALUES
+            ('PROCEDURE', 'sp_archive_student(integer)',            'su_admin'),
+            ('PROCEDURE', 'sp_restore_student(integer)',            'su_admin'),
+            ('PROCEDURE', 'sp_transfer_student(integer, integer)',  'su_admin'),
+            ('FUNCTION',  'fn_student_gpa(integer)',                'su_teacher, su_reader'),
+            ('FUNCTION',  'fn_course_avg(integer, integer)',        'su_teacher, su_reader'),
+            ('FUNCTION',  'fn_attendance_percent(integer, integer)', 'su_teacher, su_reader')
+        ) AS t(kind, sig, grantees)
+    LOOP
+        IF to_regprocedure('public.' || g.sig) IS NOT NULL THEN
+            EXECUTE format('GRANT EXECUTE ON %s public.%s TO %s', g.kind, g.sig, g.grantees);
+        END IF;
+    END LOOP;
+END
+$$;
 
 -- su_reader: only the reporting views v_* that exist right now (they arrive in Task 9).
 DO $$

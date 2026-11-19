@@ -24,6 +24,24 @@ export const appPool = new Pool({
   ...poolOptions,
 });
 
+/**
+ * A separate DBMS login on the test database (host/port/db of TEST_DATABASE_URL).
+ * Unlike SET ROLE it changes session_user, which is what fn_current_actor() trusts.
+ */
+export function loginPool(user: string, passwordVar: string): Pool {
+  const url = new URL(testUrl("TEST_DATABASE_URL"));
+  const password = process.env[passwordVar];
+  if (!password) throw new Error(`${passwordVar} is not set (see .env.example)`);
+  return new Pool({
+    host: url.hostname,
+    port: Number(url.port || 5432),
+    database: url.pathname.slice(1),
+    user,
+    password,
+    ...poolOptions,
+  });
+}
+
 /** Runs fn inside BEGIN … ROLLBACK, so every test leaves the database untouched. */
 export async function withTx<T>(pool: Pool, fn: (c: PoolClient) => Promise<T>): Promise<T> {
   const c = await pool.connect();
