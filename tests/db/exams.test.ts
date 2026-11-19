@@ -1,7 +1,20 @@
 import type { PoolClient } from "pg";
 import { describe, expect, test } from "vitest";
-import { appPool, asActor, withTx } from "./client";
+import { asActor, ownerPool, withTx } from "./client";
 import { makeWorld, type World } from "./factory";
+
+// The owner connection builds the world and shifts time; everything a user does runs under
+// SET LOCAL ROLE su_app (session_user stays su_owner, which is trusted to pass app.user_id).
+const appRole = (c: PoolClient) => c.query("SET LOCAL ROLE su_app");
+const ownerRole = (c: PoolClient) => c.query("RESET ROLE");
+
+function appTx(fn: (c: PoolClient, w: World) => Promise<void>) {
+  return withTx(ownerPool, async (c) => {
+    const w = await makeWorld(c);
+    await appRole(c);
+    await fn(c, w);
+  });
+}
 
 type ExamOpts = {
   kind?: "test" | "exam";
@@ -11,43 +24,41 @@ type ExamOpts = {
   /** Intervals relative to now(), e.g. '1 hour' or '-1 hour'; null = no bound. */
   opensIn?: string | null;
   closesIn?: string | null;
-  published?: boolean;
   actor?: number;
+  createdBy?: number;
 };
 
-/** Creates an exam as the course teacher (or opts.actor). */
+/** Inserts an unpublished exam as the course teacher (or opts.actor). Exams are strict by default. */
 async function makeExam(c: PoolClient, w: World, opts: ExamOpts = {}) {
-  await asActor(c, opts.actor ?? w.teacher.userId);
+  const actor = opts.actor ?? w.teacher.userId;
+  const kind = opts.kind ?? "exam";
+  const strict = kind === "exam";
+  const pick = <K extends keyof ExamOpts>(k: K, dflt: ExamOpts[K]) => (k in opts ? opts[k] : dflt);
+  await asActor(c, actor);
   const { rows } = await c.query(
     `INSERT INTO exams (course_id, kind, title, opens_at, closes_at, duration_min, max_attempts,
-                        pass_percent, published_at, created_by)
-     VALUES ($1, $2, 'Контрольная', now() + $3::interval, now() + $4::interval, $5, $6, $7,
-             CASE WHEN $8::boolean THEN now() END, $9)
+                        pass_percent, created_by)
+     VALUES ($1, $2, 'Контрольная', now() + $3::interval, now() + $4::interval, $5, $6, $7, $8)
      RETURNING id`,
     [
       w.course.id,
-      opts.kind ?? "exam",
-      opts.opensIn ?? null,
-      opts.closesIn ?? null,
+      kind,
+      pick("opensIn", strict ? "-1 hour" : null),
+      pick("closesIn", strict ? "3 hours" : null),
       opts.duration ?? 30,
-      opts.maxAttempts === undefined ? null : opts.maxAttempts,
+      pick("maxAttempts", strict ? 3 : null),
       opts.pass ?? 50,
-      opts.published ?? true,
-      w.teacher.userId,
+      opts.createdBy ?? actor,
     ],
   );
   return rows[0].id as number;
 }
 
 type Question = { id: number; answers: number[]; correct: number[] };
+type QuestionOpts = { type?: "single" | "multiple"; points?: number; answers?: boolean[] };
 
 /** Adds a question with answers (true = correct), as the course teacher. */
-async function addQuestion(
-  c: PoolClient,
-  w: World,
-  examId: number,
-  opts: { type?: "single" | "multiple"; points?: number; answers?: boolean[] } = {},
-): Promise<Question> {
+async function addQuestion(c: PoolClient, w: World, examId: number, opts: QuestionOpts = {}): Promise<Question> {
   await asActor(c, w.teacher.userId);
   const flags = opts.answers ?? [true, false];
   const q = await c.query(
@@ -68,6 +79,25 @@ async function addQuestion(
     if (ok) correct.push(a.rows[0].id);
   }
   return { id: q.rows[0].id, answers, correct };
+}
+
+async function publish(c: PoolClient, w: World, examId: number) {
+  await asActor(c, w.teacher.userId);
+  await c.query(`UPDATE exams SET published_at = now() WHERE id = $1`, [examId]);
+}
+
+/** Exam + questions (one default question) + publish (unless published: false). */
+async function ready(
+  c: PoolClient,
+  w: World,
+  opts: ExamOpts & { published?: boolean } = {},
+  questions: QuestionOpts[] = [{}],
+) {
+  const exam = await makeExam(c, w, opts);
+  const qs: Question[] = [];
+  for (const q of questions) qs.push(await addQuestion(c, w, exam, q));
+  if (opts.published !== false) await publish(c, w, exam);
+  return { exam, qs };
 }
 
 async function start(c: PoolClient, userId: number, examId: number) {
@@ -111,21 +141,30 @@ async function finals(c: PoolClient, w: World, studentId: number) {
   return rows;
 }
 
-/** Moves the attempt's deadline into the past (time cannot be faked in the DB). */
+/** Moves the attempt's deadline into the past as the owner (time cannot be faked in the DB). */
 async function expire(c: PoolClient, resultId: number) {
+  await ownerRole(c);
   await c.query(
     `UPDATE exam_results
         SET started_at = now() - interval '2 hours', deadline_at = now() - interval '1 minute'
       WHERE id = $1`,
     [resultId],
   );
+  await appRole(c);
+}
+
+/** Runs a statement that must fail, inside a savepoint so the transaction goes on. */
+async function rejects(c: PoolClient, run: () => Promise<unknown>, expected: RegExp | { code: string }) {
+  await c.query("SAVEPOINT x");
+  if (expected instanceof RegExp) await expect(run()).rejects.toThrow(expected);
+  else await expect(run()).rejects.toMatchObject(expected);
+  await c.query("ROLLBACK TO x");
 }
 
 describe("tests and exams engine", () => {
   test("start creates attempt with deadline = start + duration", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
-      const exam = await makeExam(c, w, { duration: 45 });
+    await appTx(async (c, w) => {
+      const { exam } = await ready(c, w, { duration: 45 });
       const s = w.students[0];
       const id = await start(c, s.userId, exam);
       const r = await result(c, id);
@@ -136,9 +175,8 @@ describe("tests and exams engine", () => {
   });
 
   test("deadline capped by closes_at", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
-      const exam = await makeExam(c, w, { duration: 60, opensIn: "-1 hour", closesIn: "10 minutes" });
+    await appTx(async (c, w) => {
+      const { exam } = await ready(c, w, { duration: 60, opensIn: "-1 hour", closesIn: "10 minutes" });
       const id = await start(c, w.students[0].userId, exam);
       const { rows } = await c.query(
         `SELECT r.deadline_at = e.closes_at AS capped
@@ -150,9 +188,8 @@ describe("tests and exams engine", () => {
   });
 
   test("resume returns same attempt", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
-      const exam = await makeExam(c, w);
+    await appTx(async (c, w) => {
+      const { exam } = await ready(c, w);
       const first = await start(c, w.students[0].userId, exam);
       const second = await start(c, w.students[0].userId, exam);
       expect(second).toBe(first);
@@ -162,10 +199,8 @@ describe("tests and exams engine", () => {
   });
 
   test("attempt limit enforced", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
-      const exam = await makeExam(c, w, { maxAttempts: 1 });
-      await addQuestion(c, w, exam);
+    await appTx(async (c, w) => {
+      const { exam } = await ready(c, w, { maxAttempts: 1 });
       const s = w.students[0];
       const id = await start(c, s.userId, exam);
       await finish(c, s.userId, id);
@@ -174,33 +209,29 @@ describe("tests and exams engine", () => {
   });
 
   test("not open before opens_at", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
-      const exam = await makeExam(c, w, { opensIn: "1 hour", closesIn: "2 hours" });
+    await appTx(async (c, w) => {
+      const { exam } = await ready(c, w, { opensIn: "1 hour", closesIn: "2 hours" });
       await expect(start(c, w.students[0].userId, exam)).rejects.toThrow(/SU_EXAM_NOT_OPEN/);
     });
   });
 
   test("not open after closes_at", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
-      const exam = await makeExam(c, w, { opensIn: "-2 hours", closesIn: "-1 hour" });
+    await appTx(async (c, w) => {
+      const { exam } = await ready(c, w, { opensIn: "-2 hours", closesIn: "-1 hour" });
       await expect(start(c, w.students[0].userId, exam)).rejects.toThrow(/SU_EXAM_NOT_OPEN/);
     });
   });
 
   test("unpublished exam not startable", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
-      const exam = await makeExam(c, w, { published: false });
+    await appTx(async (c, w) => {
+      const { exam } = await ready(c, w, { published: false });
       await expect(start(c, w.students[0].userId, exam)).rejects.toThrow(/SU_EXAM_NOT_OPEN/);
     });
   });
 
   test("not enrolled student cannot start", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
-      const exam = await makeExam(c, w);
+    await appTx(async (c, w) => {
+      const { exam } = await ready(c, w);
       await c.query(`UPDATE enrollments SET status = 'dropped' WHERE student_id = $1 AND course_id = $2`, [
         w.students[0].id,
         w.course.id,
@@ -210,23 +241,20 @@ describe("tests and exams engine", () => {
   });
 
   test("only a student actor can start", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
-      const exam = await makeExam(c, w);
-      await c.query("SAVEPOINT s");
-      await expect(start(c, w.teacher.userId, exam)).rejects.toThrow(/SU_FORBIDDEN/);
-      await c.query("ROLLBACK TO s");
+    await appTx(async (c, w) => {
+      const { exam } = await ready(c, w);
+      await rejects(c, () => start(c, w.teacher.userId, exam), /SU_FORBIDDEN/);
       await c.query(`SELECT set_config('app.user_id', '', true)`);
       await expect(c.query(`SELECT sp_start_exam($1)`, [exam])).rejects.toThrow(/SU_NO_ACTOR/);
     });
   });
 
   test("multiple-choice partial selection scores zero for that question", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
-      const exam = await makeExam(c, w);
-      const multi = await addQuestion(c, w, exam, { type: "multiple", points: 2, answers: [true, true, false] });
-      const single = await addQuestion(c, w, exam, { points: 1 });
+    await appTx(async (c, w) => {
+      const {
+        exam,
+        qs: [multi, single],
+      } = await ready(c, w, {}, [{ type: "multiple", points: 2, answers: [true, true, false] }, { points: 1 }]);
       const s = w.students[0];
       const id = await start(c, s.userId, exam);
       await choose(c, id, multi, [multi.correct[0]]);
@@ -237,11 +265,12 @@ describe("tests and exams engine", () => {
   });
 
   test("multiple-choice with an extra wrong answer scores zero, exact set scores full", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
-      const exam = await makeExam(c, w);
-      const q1 = await addQuestion(c, w, exam, { type: "multiple", answers: [true, true, false] });
-      const q2 = await addQuestion(c, w, exam, { type: "multiple", answers: [true, true, false] });
+    await appTx(async (c, w) => {
+      const multi: QuestionOpts = { type: "multiple", answers: [true, true, false] };
+      const {
+        exam,
+        qs: [q1, q2],
+      } = await ready(c, w, {}, [multi, multi]);
       const s = w.students[0];
       const id = await start(c, s.userId, exam);
       await choose(c, id, q1, q1.answers);
@@ -251,10 +280,8 @@ describe("tests and exams engine", () => {
   });
 
   test("score 2 of 3 equal questions = 66.67", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
-      const exam = await makeExam(c, w, { kind: "test", pass: 60 });
-      const qs = [await addQuestion(c, w, exam), await addQuestion(c, w, exam), await addQuestion(c, w, exam)];
+    await appTx(async (c, w) => {
+      const { exam, qs } = await ready(c, w, { kind: "test", pass: 60 }, [{}, {}, {}]);
       const s = w.students[0];
       const id = await start(c, s.userId, exam);
       await choose(c, id, qs[0], qs[0].correct);
@@ -265,21 +292,43 @@ describe("tests and exams engine", () => {
     });
   });
 
-  test("exam with no questions scores 0", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
-      const exam = await makeExam(c, w, { kind: "test" });
-      const s = w.students[0];
-      const id = await start(c, s.userId, exam);
-      expect(await finish(c, s.userId, id)).toBe(0);
+  test("publishing needs questions with a well-formed answer key", async () => {
+    await appTx(async (c, w) => {
+      const empty = await makeExam(c, w);
+      await rejects(c, () => publish(c, w, empty), /SU_FORBIDDEN/);
+
+      const noCorrect = await makeExam(c, w);
+      await addQuestion(c, w, noCorrect, { type: "multiple", answers: [false, false] });
+      await rejects(c, () => publish(c, w, noCorrect), /SU_FORBIDDEN/);
+
+      const twoForSingle = await makeExam(c, w);
+      await addQuestion(c, w, twoForSingle, { type: "single", answers: [true, true] });
+      await rejects(c, () => publish(c, w, twoForSingle), /SU_FORBIDDEN/);
+
+      await rejects(
+        c,
+        () =>
+          c.query(
+            `INSERT INTO exams (course_id, kind, title, duration_min, pass_percent, published_at, created_by)
+             VALUES ($1, 'test', 'Сразу опубликован', 30, 50, now(), $2)`,
+            [w.course.id, w.teacher.userId],
+          ),
+        /SU_FORBIDDEN/,
+      );
+
+      const ok = await makeExam(c, w);
+      await addQuestion(c, w, ok, { type: "multiple", answers: [true, true, false] });
+      await addQuestion(c, w, ok, { type: "single", answers: [false, true] });
+      await publish(c, w, ok);
     });
   });
 
   test("answer after deadline rejected", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
-      const exam = await makeExam(c, w);
-      const q = await addQuestion(c, w, exam);
+    await appTx(async (c, w) => {
+      const {
+        exam,
+        qs: [q],
+      } = await ready(c, w);
       const s = w.students[0];
       const id = await start(c, s.userId, exam);
       await expire(c, id);
@@ -289,17 +338,16 @@ describe("tests and exams engine", () => {
   });
 
   test("answer after finish rejected, deleting an answer too", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
-      const exam = await makeExam(c, w, { kind: "test" });
-      const q = await addQuestion(c, w, exam, { type: "multiple", answers: [true, true] });
+    await appTx(async (c, w) => {
+      const {
+        exam,
+        qs: [q],
+      } = await ready(c, w, { kind: "test" }, [{ type: "multiple", answers: [true, true] }]);
       const s = w.students[0];
       const id = await start(c, s.userId, exam);
       await choose(c, id, q, [q.answers[0]]);
       await finish(c, s.userId, id);
-      await c.query("SAVEPOINT s");
-      await expect(choose(c, id, q, [q.answers[1]])).rejects.toThrow(/SU_EXAM_CLOSED/);
-      await c.query("ROLLBACK TO s");
+      await rejects(c, () => choose(c, id, q, [q.answers[1]]), /SU_EXAM_CLOSED/);
       await expect(c.query(`DELETE FROM exam_result_answers WHERE result_id = $1`, [id])).rejects.toThrow(
         /SU_EXAM_CLOSED/,
       );
@@ -307,27 +355,28 @@ describe("tests and exams engine", () => {
   });
 
   test("single question takes one answer, foreign question rejected", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
-      const exam = await makeExam(c, w);
-      const other = await makeExam(c, w);
-      const q = await addQuestion(c, w, exam, { answers: [true, false] });
-      const foreign = await addQuestion(c, w, other);
+    await appTx(async (c, w) => {
+      const {
+        exam,
+        qs: [q],
+      } = await ready(c, w);
+      const {
+        qs: [foreign],
+      } = await ready(c, w);
       const s = w.students[0];
       const id = await start(c, s.userId, exam);
       await choose(c, id, q, [q.answers[0]]);
-      await c.query("SAVEPOINT s");
-      await expect(choose(c, id, q, [q.answers[1]])).rejects.toThrow(/SU_FORBIDDEN/);
-      await c.query("ROLLBACK TO s");
+      await rejects(c, () => choose(c, id, q, [q.answers[1]]), /SU_FORBIDDEN/);
       await expect(choose(c, id, foreign, foreign.correct)).rejects.toThrow(/SU_FORBIDDEN/);
     });
   });
 
   test("answering someone else's attempt rejected", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
-      const exam = await makeExam(c, w);
-      const q = await addQuestion(c, w, exam);
+    await appTx(async (c, w) => {
+      const {
+        exam,
+        qs: [q],
+      } = await ready(c, w);
       const id = await start(c, w.students[0].userId, exam);
       await asActor(c, w.students[1].userId);
       await expect(choose(c, id, q, q.correct)).rejects.toThrow(/SU_FORBIDDEN/);
@@ -335,39 +384,69 @@ describe("tests and exams engine", () => {
   });
 
   test("another student cannot finish someone's attempt", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
-      const exam = await makeExam(c, w);
-      await addQuestion(c, w, exam);
+    await appTx(async (c, w) => {
+      const { exam } = await ready(c, w);
       const id = await start(c, w.students[0].userId, exam);
       await expect(finish(c, w.students[1].userId, id)).rejects.toThrow(/SU_FORBIDDEN/);
     });
   });
 
-  test("internal finalize is not callable by the app role", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
-      const exam = await makeExam(c, w);
-      const id = await start(c, w.students[0].userId, exam);
-      await expect(c.query(`SELECT fn_finalize_attempt($1, now())`, [id])).rejects.toThrow(
-        /permission denied/,
+  test("app role cannot write exam_results directly", async () => {
+    await appTx(async (c, w) => {
+      const { exam } = await ready(c, w);
+      const s = w.students[0];
+      const id = await start(c, s.userId, exam);
+      const denied = { code: "42501" };
+      await rejects(
+        c,
+        () =>
+          c.query(
+            `INSERT INTO exam_results (exam_id, student_id, attempt_no, deadline_at, status, score_percent, passed)
+             VALUES ($1, $2, 9, now(), 'finished', 100, true)`,
+            [exam, s.id],
+          ),
+        denied,
       );
+      await rejects(c, () => c.query(`UPDATE exam_results SET score_percent = 100 WHERE id = $1`, [id]), denied);
+      await rejects(c, () => c.query(`DELETE FROM exam_results WHERE id = $1`, [id]), denied);
+    });
+  });
+
+  test("internal finalize is not callable by the app role", async () => {
+    await appTx(async (c, w) => {
+      const { exam } = await ready(c, w);
+      const id = await start(c, w.students[0].userId, exam);
+      await expect(c.query(`SELECT fn_finalize_attempt($1, now())`, [id])).rejects.toMatchObject({
+        code: "42501",
+      });
+    });
+  });
+
+  test("reader role cannot run the exam engine", async () => {
+    await appTx(async (c, w) => {
+      const { exam } = await ready(c, w);
+      await c.query("SET LOCAL ROLE su_reader");
+      await asActor(c, w.students[0].userId);
+      const denied = { code: "42501" };
+      await rejects(c, () => c.query(`SELECT fn_close_expired_attempts()`), denied);
+      await rejects(c, () => c.query(`SELECT sp_start_exam($1)`, [exam]), denied);
+      await rejects(c, () => c.query(`SELECT sp_finish_attempt(1)`), denied);
     });
   });
 
   test("closes expired attempt and scores it", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
-      const exam = await makeExam(c, w, { kind: "test" });
-      const q1 = await addQuestion(c, w, exam);
-      await addQuestion(c, w, exam);
+    await appTx(async (c, w) => {
+      const {
+        exam,
+        qs: [q1],
+      } = await ready(c, w, { kind: "test" }, [{}, {}]);
       const s = w.students[0];
       const id = await start(c, s.userId, exam);
       await choose(c, id, q1, q1.correct);
       await expire(c, id);
       await c.query(`SELECT set_config('app.user_id', '', true)`);
       const { rows } = await c.query(`SELECT fn_close_expired_attempts() AS n`);
-      expect(rows[0].n).toBeGreaterThanOrEqual(1);
+      expect(rows[0].n).toBe(1);
       expect(await result(c, id)).toMatchObject({
         status: "expired",
         score: 50,
@@ -378,10 +457,8 @@ describe("tests and exams engine", () => {
   });
 
   test("start lazily closes own expired attempt and opens a new one", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
-      const exam = await makeExam(c, w, { kind: "test", maxAttempts: 2 });
-      await addQuestion(c, w, exam);
+    await appTx(async (c, w) => {
+      const { exam } = await ready(c, w, { kind: "test", maxAttempts: 2 });
       const s = w.students[0];
       const first = await start(c, s.userId, exam);
       await expire(c, first);
@@ -393,11 +470,11 @@ describe("tests and exams engine", () => {
   });
 
   test("exam writes final grade 5 for 90%", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
-      const exam = await makeExam(c, w, { pass: 50 });
-      const big = await addQuestion(c, w, exam, { points: 9 });
-      await addQuestion(c, w, exam, { points: 1 });
+    await appTx(async (c, w) => {
+      const {
+        exam,
+        qs: [big],
+      } = await ready(c, w, { pass: 50 }, [{ points: 9 }, { points: 1 }]);
       const s = w.students[0];
       const id = await start(c, s.userId, exam);
       await choose(c, id, big, big.correct);
@@ -409,11 +486,11 @@ describe("tests and exams engine", () => {
   });
 
   test("failed exam writes final grade 2", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
-      const exam = await makeExam(c, w, { pass: 60 });
-      const q1 = await addQuestion(c, w, exam);
-      await addQuestion(c, w, exam);
+    await appTx(async (c, w) => {
+      const {
+        exam,
+        qs: [q1],
+      } = await ready(c, w, { pass: 60 }, [{}, {}]);
       const s = w.students[0];
       const id = await start(c, s.userId, exam);
       await choose(c, id, q1, q1.correct);
@@ -423,12 +500,11 @@ describe("tests and exams engine", () => {
   });
 
   test("better retry raises final grade, worse keeps it", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
-      const exam = await makeExam(c, w, { pass: 50 });
-      const q6 = await addQuestion(c, w, exam, { points: 6 });
-      const q3 = await addQuestion(c, w, exam, { points: 3 });
-      await addQuestion(c, w, exam, { points: 1 });
+    await appTx(async (c, w) => {
+      const {
+        exam,
+        qs: [q6, q3],
+      } = await ready(c, w, { pass: 50, maxAttempts: 3 }, [{ points: 6 }, { points: 3 }, { points: 1 }]);
       const s = w.students[0];
 
       const a1 = await start(c, s.userId, exam);
@@ -449,10 +525,11 @@ describe("tests and exams engine", () => {
   });
 
   test("manual final grade is replaced only by a higher exam grade", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
-      const exam = await makeExam(c, w, { pass: 50 });
-      const q = await addQuestion(c, w, exam);
+    await appTx(async (c, w) => {
+      const {
+        exam,
+        qs: [q],
+      } = await ready(c, w, { pass: 50 });
       const [s0, s1] = w.students;
       await asActor(c, w.teacher.userId);
       await c.query(
@@ -472,10 +549,11 @@ describe("tests and exams engine", () => {
   });
 
   test("test (kind=test) writes no grade", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
-      const exam = await makeExam(c, w, { kind: "test" });
-      const q = await addQuestion(c, w, exam);
+    await appTx(async (c, w) => {
+      const {
+        exam,
+        qs: [q],
+      } = await ready(c, w, { kind: "test" });
       const s = w.students[0];
       const id = await start(c, s.userId, exam);
       await choose(c, id, q, q.correct);
@@ -489,13 +567,15 @@ describe("tests and exams engine", () => {
   });
 
   test("forged exam grade value rejected", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
-      const exam = await makeExam(c, w, { pass: 50 });
-      const q6 = await addQuestion(c, w, exam, { points: 6 });
-      await addQuestion(c, w, exam, { points: 4 });
-      const test = await makeExam(c, w, { kind: "test" });
-      const tq = await addQuestion(c, w, test);
+    await appTx(async (c, w) => {
+      const {
+        exam,
+        qs: [q6],
+      } = await ready(c, w, { pass: 50 }, [{ points: 6 }, { points: 4 }]);
+      const {
+        exam: test,
+        qs: [tq],
+      } = await ready(c, w, { kind: "test" });
       const [s0, s1] = w.students;
 
       const r0 = await start(c, s0.userId, exam);
@@ -509,47 +589,78 @@ describe("tests and exams engine", () => {
       await finish(c, s1.userId, t1);
 
       await asActor(c, w.teacher.userId);
-      await c.query("SAVEPOINT s");
-      await expect(c.query(`UPDATE grades SET value = 5 WHERE id = $1`, [g.id])).rejects.toThrow(
+      await rejects(c, () => c.query(`UPDATE grades SET value = 5 WHERE id = $1`, [g.id]), /SU_FORBIDDEN/);
+      await rejects(
+        c,
+        () => c.query(`UPDATE grades SET exam_result_id = NULL WHERE id = $1`, [g.id]),
         /SU_FORBIDDEN/,
       );
-      await c.query("ROLLBACK TO s");
-      await expect(c.query(`UPDATE grades SET exam_result_id = NULL WHERE id = $1`, [g.id])).rejects.toThrow(
-        /SU_FORBIDDEN/,
-      );
-      await c.query("ROLLBACK TO s");
+      const insertFinal = (student: number, value: number, resultId: number) =>
+        c.query(
+          `INSERT INTO grades (course_id, student_id, kind, value, exam_result_id, created_by)
+           VALUES ($1, $2, 'final', $3, $4, $5)`,
+          [w.course.id, student, value, resultId, w.teacher.userId],
+        );
       // A test (kind=test) result cannot back a final grade, even with the "right" value.
-      await expect(
-        c.query(
-          `INSERT INTO grades (course_id, student_id, kind, value, exam_result_id, created_by)
-           VALUES ($1, $2, 'final', 5, $3, $4)`,
-          [w.course.id, s1.id, t1, w.teacher.userId],
-        ),
-      ).rejects.toThrow(/SU_FORBIDDEN/);
-      await c.query("ROLLBACK TO s");
+      await rejects(c, () => insertFinal(s1.id, 5, t1), /SU_FORBIDDEN/);
       // Someone else's result cannot back this student's grade.
-      await expect(
-        c.query(
-          `INSERT INTO grades (course_id, student_id, kind, value, exam_result_id, created_by)
-           VALUES ($1, $2, 'final', 3, $3, $4)`,
-          [w.course.id, s1.id, r0, w.teacher.userId],
-        ),
-      ).rejects.toThrow(/SU_FORBIDDEN/);
+      await rejects(c, () => insertFinal(s1.id, 3, r0), /SU_FORBIDDEN/);
+    });
+  });
+
+  test("an exam must have a window and an attempt limit", async () => {
+    await appTx(async (c, w) => {
+      await rejects(c, () => makeExam(c, w, { closesIn: null }), { code: "23514" });
+      await rejects(c, () => makeExam(c, w, { opensIn: null }), { code: "23514" });
+      await expect(makeExam(c, w, { maxAttempts: null })).rejects.toMatchObject({
+        code: "23514",
+        constraint: "exams_exam_strict_check",
+      });
+    });
+  });
+
+  test("a test may stay open-ended", async () => {
+    await appTx(async (c, w) => {
+      const { exam } = await ready(c, w, { kind: "test", opensIn: null, closesIn: null, maxAttempts: null });
+      expect(await start(c, w.students[0].userId, exam)).toBeGreaterThan(0);
+    });
+  });
+
+  test("exam with attempts: grading parameters, kind and deletion are locked", async () => {
+    await appTx(async (c, w) => {
+      const { exam } = await ready(c, w, { pass: 50, maxAttempts: 3 });
+      await start(c, w.students[0].userId, exam);
+      await asActor(c, w.teacher.userId);
+      const upd = (set: string) => () => c.query(`UPDATE exams SET ${set} WHERE id = $1`, [exam]);
+      await rejects(c, upd("pass_percent = 95"), /SU_FORBIDDEN/);
+      await rejects(c, upd("kind = 'test'"), /SU_FORBIDDEN/);
+      await rejects(c, upd("duration_min = 5"), /SU_FORBIDDEN/);
+      await rejects(c, upd("max_attempts = 1"), /SU_FORBIDDEN/);
+      await rejects(c, () => c.query(`DELETE FROM exams WHERE id = $1`, [exam]), /SU_FORBIDDEN/);
+      // Harmless edits stay allowed.
+      await upd("title = 'Экзамен (пересдача)', closes_at = closes_at + interval '1 day', max_attempts = 4")();
     });
   });
 
   test("other teacher cannot create an exam for this course", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
-      await expect(makeExam(c, w, { actor: w.otherTeacher.userId })).rejects.toThrow(
-        /SU_NOT_COURSE_TEACHER/,
-      );
+    await appTx(async (c, w) => {
+      await expect(makeExam(c, w, { actor: w.otherTeacher.userId })).rejects.toThrow(/SU_NOT_COURSE_TEACHER/);
+    });
+  });
+
+  test("exam author is the acting teacher", async () => {
+    await appTx(async (c, w) => {
+      await rejects(c, () => makeExam(c, w, { createdBy: w.adminUserId }), /SU_FORBIDDEN/);
+      const exam = await makeExam(c, w, { actor: w.adminUserId, createdBy: w.teacher.userId });
+      await asActor(c, w.teacher.userId);
+      await expect(
+        c.query(`UPDATE exams SET created_by = $2 WHERE id = $1`, [exam, w.otherTeacher.userId]),
+      ).rejects.toThrow(/SU_FORBIDDEN/);
     });
   });
 
   test("course teacher deletes a question and an exam without attempts (cascade)", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
+    await appTx(async (c, w) => {
       const exam = await makeExam(c, w);
       const q1 = await addQuestion(c, w, exam);
       await addQuestion(c, w, exam);
@@ -562,23 +673,24 @@ describe("tests and exams engine", () => {
   });
 
   test("other teacher cannot edit questions; nobody edits them after attempts", async () => {
-    await withTx(appPool, async (c) => {
-      const w = await makeWorld(c);
-      const exam = await makeExam(c, w);
-      const q = await addQuestion(c, w, exam);
+    await appTx(async (c, w) => {
+      const {
+        exam,
+        qs: [q],
+      } = await ready(c, w);
       await asActor(c, w.otherTeacher.userId);
-      await c.query("SAVEPOINT s");
-      await expect(c.query(`UPDATE questions SET points = 5 WHERE id = $1`, [q.id])).rejects.toThrow(
+      await rejects(
+        c,
+        () => c.query(`UPDATE questions SET points = 5 WHERE id = $1`, [q.id]),
         /SU_NOT_COURSE_TEACHER/,
       );
-      await c.query("ROLLBACK TO s");
       await start(c, w.students[0].userId, exam);
       await asActor(c, w.teacher.userId);
-      await c.query("SAVEPOINT t");
-      await expect(c.query(`UPDATE answers SET is_correct = true WHERE id = $1`, [q.answers[1]])).rejects.toThrow(
+      await rejects(
+        c,
+        () => c.query(`UPDATE answers SET is_correct = true WHERE id = $1`, [q.answers[1]]),
         /SU_FORBIDDEN/,
       );
-      await c.query("ROLLBACK TO t");
       await expect(addQuestion(c, w, exam)).rejects.toThrow(/SU_FORBIDDEN/);
     });
   });

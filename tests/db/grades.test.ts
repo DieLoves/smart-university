@@ -1,6 +1,6 @@
 import type { PoolClient } from "pg";
 import { describe, expect, test } from "vitest";
-import { appPool, asActor, withTx } from "./client";
+import { appPool, asActor, ownerPool, withTx } from "./client";
 import { makeWorld, type World } from "./factory";
 
 async function addGrade(
@@ -273,19 +273,25 @@ describe("grades, attendance, gpa, notifications", () => {
   });
 
   test("exam path rejects an in-progress result", async () => {
-    await withTx(appPool, async (c) => {
+    // exam_results is written only by the exam engine (Task 7), so the attempt is planted by the
+    // owner; the rest runs as su_app.
+    await withTx(ownerPool, async (c) => {
       const w = await makeWorld(c);
+      await c.query("SET LOCAL ROLE su_app");
       await asActor(c, w.teacher.userId); // exams are authored by the course teacher (Task 7)
       const e = await c.query(
-        `INSERT INTO exams (course_id, kind, title, duration_min, pass_percent, created_by)
-         VALUES ($1, 'exam', 'Экзамен', 30, 50, $2) RETURNING id`,
+        `INSERT INTO exams (course_id, kind, title, opens_at, closes_at, duration_min, max_attempts,
+                            pass_percent, created_by)
+         VALUES ($1, 'exam', 'Экзамен', now(), now() + interval '1 day', 30, 1, 50, $2) RETURNING id`,
         [w.course.id, w.teacher.userId],
       );
+      await c.query("RESET ROLE");
       const r = await c.query(
         `INSERT INTO exam_results (exam_id, student_id, attempt_no, deadline_at)
          VALUES ($1, $2, 1, now() + interval '1 hour') RETURNING id`,
         [e.rows[0].id, w.students[0].id],
       );
+      await c.query("SET LOCAL ROLE su_app");
       await expect(
         c.query(
           `INSERT INTO grades (course_id, student_id, kind, value, exam_result_id, created_by)

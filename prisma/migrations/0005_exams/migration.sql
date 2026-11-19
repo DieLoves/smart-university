@@ -3,6 +3,13 @@
 -- attempt is open, finishes it (auto-scoring) — or the attempt is closed lazily after its
 -- deadline (no cron). A finished exam writes the final grade; the best attempt wins.
 
+-- An exam is strict: window and attempt limit are mandatory (a test may leave them open).
+ALTER TABLE exams ADD CONSTRAINT exams_exam_strict_check
+    CHECK (kind = 'test' OR (opens_at IS NOT NULL AND closes_at IS NOT NULL AND max_attempts IS NOT NULL));
+
+-- Advisory lock (7001, exam_id): authoring takes it exclusively, sp_start_exam shared, so the
+-- answer key cannot change under an attempt that is being created.
+
 -- ---------------------------------------------------------------- grade mapping
 -- Not passed → 2; otherwise ≥85 → 5, ≥70 → 4, else 3.
 CREATE FUNCTION fn_exam_grade(p_score numeric, p_pass_percent integer) RETURNS integer
@@ -66,8 +73,9 @@ END
 $$;
 
 -- ---------------------------------------------------------------- authoring
--- Exams, questions and answers are written by the course teacher or an admin.
--- Questions/answers of an exam that already has attempts are frozen.
+-- Exams, questions and answers are written by the course teacher or an admin; the author of a
+-- new exam is the actor. Publishing needs a well-formed key. Once an exam has attempts, its
+-- questions/answers are frozen and its grading parameters cannot change.
 CREATE FUNCTION exam_author_check() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE
@@ -76,12 +84,13 @@ DECLARE
     j        jsonb;
     v_exam   integer;
     v_course integer;
+    v_tried  boolean := false;
 BEGIN
     -- Both the old and the new row are checked, so nothing can be moved out of or into a course.
     FOREACH j IN ARRAY ARRAY[to_jsonb(OLD), to_jsonb(NEW)] LOOP
         CONTINUE WHEN j IS NULL;
         IF TG_TABLE_NAME = 'exams' THEN
-            v_exam := NULL;
+            v_exam := (j ->> 'id')::integer;
             v_course := (j ->> 'course_id')::integer;
         ELSE
             v_exam := COALESCE((j ->> 'exam_id')::integer,
@@ -92,11 +101,55 @@ BEGIN
         IF NOT is_admin AND NOT fn_teacher_can_grade(actor, v_course) THEN
             RAISE EXCEPTION 'SU_NOT_COURSE_TEACHER: тесты курса может составлять только его преподаватель или администратор';
         END IF;
-        IF v_exam IS NOT NULL AND EXISTS (SELECT 1 FROM exam_results WHERE exam_id = v_exam) THEN
+        PERFORM pg_advisory_xact_lock(7001, v_exam);
+        v_tried := v_tried OR EXISTS (SELECT 1 FROM exam_results WHERE exam_id = v_exam);
+    END LOOP;
+
+    IF TG_TABLE_NAME <> 'exams' THEN
+        IF v_tried THEN
             RAISE EXCEPTION 'SU_FORBIDDEN: по этому тесту уже есть попытки, вопросы и ответы менять нельзя';
         END IF;
-    END LOOP;
-    RETURN COALESCE(NEW, OLD);
+        RETURN COALESCE(NEW, OLD);
+    END IF;
+
+    IF TG_OP = 'DELETE' THEN
+        IF v_tried THEN
+            RAISE EXCEPTION 'SU_FORBIDDEN: по этому тесту уже есть попытки, удалить его нельзя';
+        END IF;
+        RETURN OLD;
+    END IF;
+    IF TG_OP = 'INSERT' THEN
+        IF NEW.created_by IS DISTINCT FROM actor AND NOT is_admin THEN
+            RAISE EXCEPTION 'SU_FORBIDDEN: автором теста может быть только тот, кто его создаёт';
+        END IF;
+    ELSE
+        IF NEW.created_by IS DISTINCT FROM OLD.created_by AND NOT is_admin THEN
+            RAISE EXCEPTION 'SU_FORBIDDEN: сменить автора теста может только администратор';
+        END IF;
+        IF v_tried AND (NEW.course_id IS DISTINCT FROM OLD.course_id
+                     OR NEW.kind IS DISTINCT FROM OLD.kind
+                     OR NEW.pass_percent IS DISTINCT FROM OLD.pass_percent
+                     OR NEW.duration_min IS DISTINCT FROM OLD.duration_min
+                     OR (NEW.max_attempts IS NOT NULL
+                         AND (OLD.max_attempts IS NULL OR NEW.max_attempts < OLD.max_attempts))) THEN
+            RAISE EXCEPTION 'SU_FORBIDDEN: по этому тесту уже есть попытки, менять курс, вид, порог, длительность или уменьшать число попыток нельзя';
+        END IF;
+    END IF;
+
+    -- Publishing: at least one question; every question has a correct answer, 'single' exactly one.
+    IF NEW.published_at IS NOT NULL AND (TG_OP = 'INSERT' OR OLD.published_at IS NULL) THEN
+        IF NOT EXISTS (SELECT 1 FROM questions WHERE exam_id = NEW.id) OR EXISTS (
+            SELECT 1
+              FROM questions q
+              CROSS JOIN LATERAL (SELECT count(*) AS n FROM answers a
+                                   WHERE a.question_id = q.id AND a.is_correct) c
+             WHERE q.exam_id = NEW.id
+               AND (c.n = 0 OR (q.type = 'single' AND c.n <> 1))
+        ) THEN
+            RAISE EXCEPTION 'SU_FORBIDDEN: нельзя опубликовать: нужен хотя бы один вопрос, у каждого вопроса — верный ответ, у вопроса с одним вариантом — ровно один';
+        END IF;
+    END IF;
+    RETURN NEW;
 END
 $$;
 
@@ -119,7 +172,8 @@ BEGIN
     IF TG_OP = 'UPDATE' AND NEW.result_id IS DISTINCT FROM OLD.result_id THEN
         RAISE EXCEPTION 'SU_FORBIDDEN: ответ нельзя перенести в другую попытку';
     END IF;
-    SELECT * INTO r FROM exam_results WHERE id = rid;
+    -- Same row lock as fn_finalize_attempt: answers and finishing (and parallel answers) serialise.
+    SELECT * INTO r FROM exam_results WHERE id = rid FOR UPDATE;
     IF r.status IS DISTINCT FROM 'in_progress' OR now() > r.deadline_at THEN
         RAISE EXCEPTION 'SU_EXAM_CLOSED: попытка завершена или время вышло';
     END IF;
@@ -220,6 +274,8 @@ BEGIN
         RAISE EXCEPTION 'SU_FORBIDDEN: начать тест может только студент';
     END IF;
 
+    -- Authoring holds this lock exclusively: the exam and its key are stable from here on.
+    PERFORM pg_advisory_xact_lock_shared(7001, p_exam_id);
     SELECT * INTO e FROM exams WHERE id = p_exam_id;
     IF NOT FOUND OR e.published_at IS NULL OR e.published_at > now()
        OR now() < e.opens_at OR now() >= e.closes_at THEN
@@ -232,8 +288,8 @@ BEGIN
         RAISE EXCEPTION 'SU_NOT_ENROLLED: студент не записан на этот курс';
     END IF;
 
-    -- One start at a time per student and exam.
-    PERFORM pg_advisory_xact_lock(p_exam_id, v_student);
+    -- One start at a time per student and exam (single-bigint key space, separate from 7001).
+    PERFORM pg_advisory_xact_lock((p_exam_id::bigint << 32) | v_student);
 
     -- Lazy close: an abandoned attempt is scored now, at its deadline.
     PERFORM fn_finalize_attempt(r.id, now())
@@ -296,3 +352,8 @@ BEGIN
     RETURN n;
 END
 $$;
+
+-- Only the web application runs the engine (02_grants.sql grants su_app); nobody else.
+REVOKE EXECUTE ON FUNCTION sp_start_exam(integer) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION sp_finish_attempt(integer) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION fn_close_expired_attempts() FROM PUBLIC;
