@@ -44,14 +44,22 @@ $$;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO su_admin;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO su_admin;
 
+-- The audit trail and the histories are written only by SECURITY DEFINER triggers (they run
+-- as the owner). A direct write by a login could forge or erase the evidence.
+REVOKE INSERT, UPDATE, DELETE ON audit_logs, grade_history, student_status_history
+    FROM su_app, su_admin;
+
 -- Exam attempts are written only by the SECURITY DEFINER exam engine (Task 7): a direct write
 -- could forge a score (and with it a final grade), extend a deadline or delete an attempt.
 REVOKE INSERT, UPDATE, DELETE ON exam_results FROM su_app, su_admin;
 
 -- su_teacher: reads everything except account secrets; writes only the journal and exams.
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO su_teacher;
-REVOKE SELECT ON users, sessions, password_resets, login_history FROM su_teacher;
-GRANT INSERT, UPDATE ON grades, attendance, exams, questions, answers, notifications TO su_teacher;
+-- audit_logs keeps old/new row images of users, so it is closed to teachers as well.
+REVOKE SELECT ON users, sessions, password_resets, login_history, audit_logs FROM su_teacher;
+GRANT INSERT, UPDATE ON grades, attendance, exams, questions, answers TO su_teacher;
+-- Notifications: INSERT only (checked by notification_guard); a teacher never edits them.
+GRANT INSERT ON notifications TO su_teacher;
 GRANT DELETE ON questions, answers TO su_teacher;
 GRANT USAGE, SELECT ON SEQUENCE
     grades_id_seq, attendance_id_seq, exams_id_seq,

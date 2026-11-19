@@ -4,7 +4,7 @@
 --
 -- Run as the owner/superuser (su_owner) after 01_roles.sql:
 --   bun run db:admin                 (substitutes the variables from .env)
---   psql -v su_teacher_password=... -f db/admin/03_teacher_logins.sql
+--   psql -v su_t_demo1_password=... -v su_t_demo2_password=... -f db/admin/03_teacher_logins.sql
 --
 -- A login acts as a teacher only through teachers.db_login = <login>: fn_current_actor() maps
 -- session_user to that teacher and ignores app.user_id for these logins, so a teacher cannot
@@ -22,10 +22,13 @@ BEGIN
 END
 $$;
 
+-- Every login has its own password: one shared secret would let t_demo2 connect as t_demo1.
 ALTER ROLE t_demo1 WITH LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
-    PASSWORD :'su_teacher_password';
+    PASSWORD :'su_t_demo1_password';
 ALTER ROLE t_demo2 WITH LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
-    PASSWORD :'su_teacher_password';
+    PASSWORD :'su_t_demo2_password';
 
--- Re-granting an existing membership only raises a NOTICE.
-GRANT su_teacher TO t_demo1, t_demo2;
+-- Rights are inherited, but the login cannot pass the membership on (no ADMIN OPTION).
+-- Re-granting an existing membership just refreshes its options.
+GRANT su_teacher TO t_demo1 WITH INHERIT TRUE, ADMIN FALSE;
+GRANT su_teacher TO t_demo2 WITH INHERIT TRUE, ADMIN FALSE;

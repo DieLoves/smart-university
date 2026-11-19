@@ -1,4 +1,4 @@
-import type { Pool, PoolClient } from "pg";
+import { Pool, type PoolClient } from "pg";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { appPool, asActor, loginPool, ownerPool, withTx } from "./client";
 import { makeWorld, type World } from "./factory";
@@ -6,7 +6,8 @@ import { makeWorld, type World } from "./factory";
 // Real separate logins, not SET ROLE: under SET ROLE session_user stays su_owner, which
 // fn_current_actor() trusts, so a spoofing test would prove nothing. Other connections cannot
 // see uncommitted rows, so the fixtures are committed here and removed in afterAll.
-const teacherPool = loginPool("t_demo1", "SU_TEACHER_PASSWORD");
+const teacherPool = loginPool("t_demo1", "SU_T_DEMO1_PASSWORD");
+const teacher2Pool = loginPool("t_demo2", "SU_T_DEMO2_PASSWORD");
 const readerPool = loginPool("su_reader", "SU_READER_PASSWORD");
 const adminPool = loginPool("su_admin", "SU_ADMIN_PASSWORD");
 
@@ -32,6 +33,13 @@ async function committed<T>(pool: Pool, fn: (c: PoolClient) => Promise<T>): Prom
   } finally {
     c.release();
   }
+}
+
+/** Expects fn to fail with message `re` and keeps the transaction usable (savepoint). */
+async function failsWith(c: PoolClient, re: RegExp, fn: () => Promise<unknown>) {
+  await c.query("SAVEPOINT s");
+  await expect(fn()).rejects.toThrow(re);
+  await c.query("ROLLBACK TO SAVEPOINT s");
 }
 
 async function addGrade(c: PoolClient, w: World, createdBy: number) {
@@ -126,7 +134,7 @@ afterAll(async () => {
   try {
     if (own && other) await cleanup([own, other]);
   } finally {
-    await Promise.all([teacherPool.end(), readerPool.end(), adminPool.end()]);
+    await Promise.all([teacherPool.end(), teacher2Pool.end(), readerPool.end(), adminPool.end()]);
   }
 });
 
@@ -196,8 +204,8 @@ describe("teacher login t_demo1 (member of su_teacher)", () => {
       );
     }));
 
-  test("t_demo1 cannot read users/sessions", async () => {
-    for (const table of ["users", "sessions", "password_resets", "login_history"]) {
+  test("t_demo1 cannot read users/sessions/audit_logs", async () => {
+    for (const table of ["users", "sessions", "password_resets", "login_history", "audit_logs"]) {
       await expect(teacherPool.query(`SELECT 1 FROM ${table} LIMIT 1`)).rejects.toMatchObject(
         denied,
       );
@@ -317,5 +325,281 @@ describe("routine EXECUTE privileges", () => {
           AND NOT has_function_privilege('su_app', p.oid, 'EXECUTE')`,
     );
     expect(rows.map((r) => r.routine)).toEqual(["fn_finalize_attempt"]);
+  });
+});
+
+describe("fix round 1: notifications (F1)", () => {
+  const note = (c: PoolClient, recipient: number, sender: number | null) =>
+    c.query(
+      `INSERT INTO notifications (recipient_user_id, sender_user_id, kind, title, body)
+       VALUES ($1, $2, 'message', 'Тема', 'Текст') RETURNING id`,
+      [recipient, sender],
+    );
+
+  test("teacher cannot forge the sender", () =>
+    withTx(teacherPool, async (c) => {
+      await failsWith(c, /SU_FORBIDDEN/, () =>
+        note(c, own.students[0].userId, other.teacher.userId),
+      );
+      await failsWith(c, /SU_FORBIDDEN/, () => note(c, own.students[0].userId, null));
+    }));
+
+  test("teacher cannot notify students outside his courses or non-students", async () => {
+    await withTx(teacherPool, async (c) => {
+      await expect(note(c, other.students[0].userId, own.teacher.userId)).rejects.toThrow(
+        /SU_FORBIDDEN/,
+      );
+    });
+    await withTx(teacherPool, async (c) => {
+      await expect(note(c, own.adminUserId, own.teacher.userId)).rejects.toThrow(/SU_FORBIDDEN/);
+    });
+  });
+
+  test("teacher cannot update notifications (no UPDATE privilege)", async () => {
+    const id = await committed(ownerPool, async (c) => {
+      await asActor(c, own.adminUserId);
+      return (await note(c, own.students[0].userId, own.adminUserId)).rows[0].id as number;
+    });
+    await expect(
+      teacherPool.query("UPDATE notifications SET read_at = now() WHERE id = $1", [id]),
+    ).rejects.toMatchObject(denied);
+  });
+
+  test("student actor cannot insert; only the recipient marks read_at", async () => {
+    await withTx(appPool, async (c) => {
+      await asActor(c, own.students[0].userId);
+      await expect(note(c, own.students[1].userId, own.students[0].userId)).rejects.toThrow(
+        /SU_FORBIDDEN/,
+      );
+    });
+    await withTx(appPool, async (c) => {
+      await asActor(c, own.adminUserId);
+      const id = (await note(c, own.students[0].userId, own.adminUserId)).rows[0].id;
+      await asActor(c, own.students[1].userId);
+      await failsWith(c, /SU_FORBIDDEN/, () =>
+        c.query("UPDATE notifications SET read_at = now() WHERE id = $1", [id]),
+      );
+      await asActor(c, own.students[0].userId);
+      await failsWith(c, /SU_FORBIDDEN/, () =>
+        c.query("UPDATE notifications SET body = 'подмена' WHERE id = $1", [id]),
+      );
+      await c.query("UPDATE notifications SET read_at = now() WHERE id = $1", [id]);
+    });
+  });
+});
+
+describe("fix round 1: audit trail is write-protected (F2, F3)", () => {
+  test("su_app and su_admin cannot write audit_logs, grade_history, student_status_history", async () => {
+    for (const pool of [appPool, adminPool]) {
+      for (const sql of [
+        "DELETE FROM audit_logs",
+        "UPDATE audit_logs SET db_user = 'x'",
+        "INSERT INTO audit_logs (db_user, table_name, operation) VALUES ('x', 'x', 'INSERT')",
+        "DELETE FROM grade_history",
+        "UPDATE grade_history SET old_value = 1",
+        "DELETE FROM student_status_history",
+        "UPDATE student_status_history SET old_status = 'x'",
+      ]) {
+        await expect(pool.query(sql)).rejects.toMatchObject(denied);
+      }
+    }
+  });
+
+  test("triggers still write the trail on behalf of su_app", () =>
+    withTx(appPool, async (c) => {
+      const w = await makeWorld(c);
+      await asActor(c, w.adminUserId);
+      await c.query("UPDATE users SET display_name = 'Имя' WHERE id = $1", [w.teacher.userId]);
+      const { rows } = await c.query(
+        "SELECT 1 FROM audit_logs WHERE table_name = 'users' AND record_id = $1 AND operation = 'UPDATE'",
+        [w.teacher.userId],
+      );
+      expect(rows).toHaveLength(1);
+      await c.query("UPDATE students SET status = 'academic_leave' WHERE id = $1", [
+        w.students[0].id,
+      ]);
+      const h = await c.query("SELECT 1 FROM student_status_history WHERE student_id = $1", [
+        w.students[0].id,
+      ]);
+      expect(h.rows).toHaveLength(1);
+    }));
+});
+
+describe("fix round 1: su_admin cannot map itself to a teacher (F4)", () => {
+  test("db_login = 'su_admin' on a teacher row gives no actor", async () => {
+    const t = own.otherTeacher;
+    await ownerPool.query("UPDATE teachers SET db_login = 'su_admin', user_id = $2 WHERE id = $1", [
+      t.id,
+      own.adminUserId,
+    ]);
+    try {
+      await withTx(adminPool, async (c) => {
+        await expect(c.query("CALL sp_archive_student($1)", [own.students[2].id])).rejects.toThrow(
+          /SU_NO_ACTOR/,
+        );
+      });
+    } finally {
+      await ownerPool.query("UPDATE teachers SET db_login = NULL, user_id = $2 WHERE id = $1", [
+        t.id,
+        t.userId,
+      ]);
+    }
+  });
+});
+
+describe("fix round 1: grade rules (F5)", () => {
+  /** An exam-backed final grade of the other world, committed by the owner. */
+  let examGradeId: number;
+  let plainGradeId: number;
+
+  beforeAll(async () => {
+    await committed(ownerPool, async (c) => {
+      await asActor(c, other.adminUserId);
+      plainGradeId = await addGrade(c, other, other.teacher.userId);
+      const exam = await c.query<{ id: number }>(
+        `INSERT INTO exams (course_id, kind, title, duration_min, pass_percent, opens_at, closes_at,
+                            max_attempts, created_by)
+         VALUES ($1, 'exam', 'Экзамен', 30, 50, now() - interval '2 days', now() - interval '1 day',
+                 1, $2) RETURNING id`,
+        [other.course.id, other.teacher.userId],
+      );
+      const r = await c.query<{ id: number }>(
+        `INSERT INTO exam_results (exam_id, student_id, attempt_no, passed, status, score_percent, started_at, deadline_at, finished_at)
+         VALUES ($1, $2, 1, true, 'finished', 90, now() - interval '2 days', now() - interval '2 days' + interval '30 minutes',
+                 now() - interval '2 days' + interval '20 minutes') RETURNING id`,
+        [exam.rows[0].id, other.students[0].id],
+      );
+      const g = await c.query<{ id: number }>(
+        `INSERT INTO grades (course_id, student_id, kind, value, created_by, exam_result_id)
+         VALUES ($1, $2, 'final', 5, $3, $4) RETURNING id`,
+        [other.course.id, other.students[0].id, other.teacher.userId, r.rows[0].id],
+      );
+      examGradeId = g.rows[0].id;
+    });
+  });
+
+  afterAll(async () => {
+    // The exam rows are removed in cleanup only through their grades/courses; drop them here.
+    await committed(ownerPool, async (c) => {
+      await c.query("SET LOCAL session_replication_role = replica");
+      await c.query("DELETE FROM audit_logs WHERE table_name = 'grades' AND record_id = $1", [
+        examGradeId,
+      ]);
+      await c.query("DELETE FROM grades WHERE id = $1", [examGradeId]);
+      await c.query("DELETE FROM exam_results WHERE student_id = ANY($1)", [
+        other.students.map((s) => s.id),
+      ]);
+      await c.query("DELETE FROM exams WHERE course_id = $1", [other.course.id]);
+    });
+  });
+
+  test("another course's teacher cannot touch an exam-linked grade", () =>
+    withTx(teacherPool, async (c) => {
+      await expect(
+        c.query("UPDATE grades SET comment = 'чужой' WHERE id = $1", [examGradeId]),
+      ).rejects.toThrow(/SU_NOT_COURSE_TEACHER/);
+    }));
+
+  test("the course teacher may edit the exam-linked grade's comment", () =>
+    withTx(teacher2Pool, async (c) => {
+      await c.query("UPDATE grades SET comment = 'свой' WHERE id = $1", [examGradeId]);
+    }));
+
+  test("created_by is pinned to the actor on INSERT and immutable on UPDATE", async () => {
+    await withTx(teacherPool, async (c) => {
+      await expect(addGrade(c, own, own.adminUserId)).rejects.toThrow(/SU_FORBIDDEN/);
+    });
+    await withTx(teacherPool, async (c) => {
+      const id = await addGrade(c, own, own.teacher.userId);
+      await expect(
+        c.query("UPDATE grades SET created_by = $2 WHERE id = $1", [id, own.adminUserId]),
+      ).rejects.toThrow(/SU_FORBIDDEN/);
+    });
+    // The administrator may set it freely.
+    await withTx(appPool, async (c) => {
+      await asActor(c, own.adminUserId);
+      const id = await addGrade(c, own, own.teacher.userId);
+      await c.query("UPDATE grades SET created_by = $2 WHERE id = $1", [id, own.adminUserId]);
+    });
+    expect(plainGradeId).toBeGreaterThan(0);
+  });
+});
+
+describe("fix round 1: student archive/group only through procedures (F6)", () => {
+  test("direct UPDATE of archived_at / group_id is refused for su_admin and su_app", async () => {
+    await withTx(adminPool, async (c) => {
+      await expect(
+        c.query("UPDATE students SET archived_at = now() WHERE id = $1", [own.students[0].id]),
+      ).rejects.toThrow(/SU_FORBIDDEN/);
+    });
+    await withTx(appPool, async (c) => {
+      await asActor(c, own.adminUserId);
+      await failsWith(c, /SU_FORBIDDEN/, () =>
+        c.query("UPDATE students SET group_id = $2 WHERE id = $1", [
+          own.students[0].id,
+          own.otherGroup.id,
+        ]),
+      );
+      // Other columns and a no-op assignment stay allowed.
+      await c.query("UPDATE students SET group_id = group_id, last_name = 'Новая' WHERE id = $1", [
+        own.students[0].id,
+      ]);
+    });
+  });
+
+  test("sp_transfer_student still changes the group for the administrator", () =>
+    withTx(appPool, async (c) => {
+      await asActor(c, own.adminUserId);
+      await c.query("CALL sp_transfer_student($1, $2)", [own.students[0].id, own.otherGroup.id]);
+      const { rows } = await c.query("SELECT group_id FROM students WHERE id = $1", [
+        own.students[0].id,
+      ]);
+      expect(rows[0].group_id).toBe(own.otherGroup.id);
+    }));
+});
+
+describe("fix round 1: separate teacher passwords (F7)", () => {
+  test("t_demo2 cannot log in with t_demo1's password", async () => {
+    const url = new URL(process.env.TEST_DATABASE_URL!);
+    const bad = new Pool({
+      host: url.hostname,
+      port: Number(url.port || 5432),
+      database: url.pathname.slice(1),
+      user: "t_demo2",
+      password: process.env.SU_T_DEMO1_PASSWORD,
+      max: 1,
+    });
+    try {
+      await expect(bad.query("SELECT 1")).rejects.toMatchObject({ code: "28P01" });
+    } finally {
+      await bad.end();
+    }
+  });
+
+  test("teacher logins inherit su_teacher without ADMIN OPTION", async () => {
+    const { rows } = await ownerPool.query(
+      `SELECT m.inherit_option, m.admin_option
+         FROM pg_auth_members m
+         JOIN pg_roles r ON r.oid = m.roleid AND r.rolname = 'su_teacher'
+         JOIN pg_roles u ON u.oid = m.member AND u.rolname = 't_demo1'`,
+    );
+    expect(rows).toEqual([{ inherit_option: true, admin_option: false }]);
+  });
+});
+
+describe("fix round 1: default privileges (F8)", () => {
+  test("new functions and procedures of the owner are closed to PUBLIC", async () => {
+    await withTx(ownerPool, async (c) => {
+      await c.query("CREATE FUNCTION public.tmp_f8_fn() RETURNS int LANGUAGE sql AS 'SELECT 1'");
+      await c.query("CREATE PROCEDURE public.tmp_f8_proc() LANGUAGE sql AS 'SELECT 1'");
+      const { rows } = await c.query(
+        `SELECT p.proname, has_function_privilege('public', p.oid, 'EXECUTE') AS pub
+           FROM pg_proc p WHERE p.proname IN ('tmp_f8_fn', 'tmp_f8_proc') ORDER BY 1`,
+      );
+      expect(rows).toEqual([
+        { proname: "tmp_f8_fn", pub: false },
+        { proname: "tmp_f8_proc", pub: false },
+      ]);
+    });
   });
 });

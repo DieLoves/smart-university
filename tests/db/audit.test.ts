@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { appPool, asActor, withTx } from "./client";
+import { appPool, asActor, ownerPool, withTx } from "./client";
 import { makeWorld } from "./factory";
 
 describe("actor, audit, history, auto-enrollment", () => {
@@ -124,8 +124,10 @@ describe("actor, audit, history, auto-enrollment", () => {
       ])
     ).rows.map((r) => r.status);
 
+  // group_id is changed directly here (the auto-enrollment trigger is under test), which only the
+  // owner may do: su_app has to go through sp_transfer_student (see privileges.test.ts).
   test("dropped enrollment is re-activated when student returns to the group", async () => {
-    await withTx(appPool, async (c) => {
+    await withTx(ownerPool, async (c) => {
       const w = await makeWorld(c);
       const s = w.students[0];
       await c.query(`UPDATE enrollments SET status = 'dropped' WHERE student_id = $1`, [s.id]);
@@ -172,7 +174,7 @@ describe("actor, audit, history, auto-enrollment", () => {
   });
 
   test("group change enrolls only into current-period courses of the new group", async () => {
-    await withTx(appPool, async (c) => {
+    await withTx(ownerPool, async (c) => {
       const w = await makeWorld(c);
       const mkSubject = async (code: string) =>
         (
