@@ -275,6 +275,7 @@ describe("grades, attendance, gpa, notifications", () => {
   test("exam path rejects an in-progress result", async () => {
     await withTx(appPool, async (c) => {
       const w = await makeWorld(c);
+      await asActor(c, w.teacher.userId); // exams are authored by the course teacher (Task 7)
       const e = await c.query(
         `INSERT INTO exams (course_id, kind, title, duration_min, pass_percent, created_by)
          VALUES ($1, 'exam', 'Экзамен', 30, 50, $2) RETURNING id`,

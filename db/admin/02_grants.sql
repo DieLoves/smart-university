@@ -19,6 +19,14 @@ GRANT USAGE ON SCHEMA public TO su_app, su_admin, su_teacher, su_reader;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO su_app;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO su_app;
 GRANT EXECUTE ON ALL ROUTINES IN SCHEMA public TO su_app;
+-- Internal routines are called only from other SECURITY DEFINER functions (Task 7).
+DO $$
+BEGIN
+    IF to_regprocedure('public.fn_finalize_attempt(integer, timestamptz)') IS NOT NULL THEN
+        REVOKE EXECUTE ON FUNCTION fn_finalize_attempt(integer, timestamptz) FROM su_app;
+    END IF;
+END
+$$;
 
 -- su_admin: administrator working in psql/pgAdmin. DML on everything.
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO su_admin;
