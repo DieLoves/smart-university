@@ -33,6 +33,10 @@ $$;
 -- su_admin: administrator working in psql/pgAdmin. DML on everything.
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO su_admin;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO su_admin;
+-- Student archive/restore/transfer procedures (0006_students): su_app via the ALL ROUTINES
+-- grant above, su_admin explicitly. Both still need a trusted actor with the admin role.
+GRANT EXECUTE ON PROCEDURE sp_archive_student(integer), sp_restore_student(integer),
+    sp_transfer_student(integer, integer) TO su_admin;
 
 -- Exam attempts are written only by the SECURITY DEFINER exam engine (Task 7): a direct write
 -- could forge a score (and with it a final grade), extend a deadline or delete an attempt.
