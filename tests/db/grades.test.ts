@@ -22,12 +22,16 @@ async function addGrade(
   return rows[0].id as number;
 }
 
+let lessonSeq = 0;
+
+// Lessons of one course must not overlap (Task 6), so each gets its own day and a one-hour slot.
 async function addLesson(c: PoolClient, w: World) {
+  const day = 100 + lessonSeq++;
   const { rows } = await c.query(
     `INSERT INTO schedule (course_id, classroom_id, starts_at, ends_at)
-     VALUES ($1, $2, now() + (random() * 1000 || ' days')::interval, now() + interval '3000 days')
+     VALUES ($1, $2, now() + make_interval(days => $3), now() + make_interval(days => $3, hours => 1))
      RETURNING id`,
-    [w.course.id, w.classroom.id],
+    [w.course.id, w.classroom.id, day],
   );
   return rows[0].id as number;
 }
