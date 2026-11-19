@@ -1,0 +1,501 @@
+// Smart University — schema of tables. CHECK constraints are hand-written in the
+// migrations (Prisma does not model them); business rules live in SQL migrations too.
+
+generator client {
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  previewFeatures = ["partialIndexes"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────────── Accounts ─────────────────────────────
+
+model Role {
+  id    Int    @id @default(autoincrement())
+  code  String @unique
+  name  String
+  users User[]
+
+  @@map("roles")
+}
+
+model User {
+  id            Int      @id @default(autoincrement())
+  email         String   @unique
+  passwordHash  String   @map("password_hash")
+  roleId        Int      @map("role_id")
+  status        String   @default("pending")
+  displayName   String   @map("display_name")
+  pendingCardNo String?  @map("pending_card_no")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  role                 Role                   @relation(fields: [roleId], references: [id])
+  sessions             Session[]
+  loginHistory         LoginHistory[]
+  passwordResets       PasswordReset[]
+  student              Student?
+  teacher              Teacher?
+  studentStatusChanges StudentStatusHistory[]
+  gradesCreated        Grade[]                @relation("GradeCreatedBy")
+  gradeChanges         GradeHistory[]         @relation("GradeChangedBy")
+  examsCreated         Exam[]                 @relation("ExamCreatedBy")
+  notificationsIn      Notification[]         @relation("NotificationRecipient")
+  notificationsOut     Notification[]         @relation("NotificationSender")
+  auditLogs            AuditLog[]
+
+  @@map("users")
+}
+
+model Session {
+  id        Int      @id @default(autoincrement())
+  tokenHash String   @unique @map("token_hash")
+  userId    Int      @map("user_id")
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  ip        String?
+  userAgent String?  @map("user_agent")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model LoginHistory {
+  id             Int      @id @default(autoincrement())
+  userId         Int?     @map("user_id")
+  emailAttempted String   @map("email_attempted")
+  success        Boolean
+  reason         String?
+  ip             String?
+  userAgent      String?  @map("user_agent")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@map("login_history")
+}
+
+model PasswordReset {
+  id        Int       @id @default(autoincrement())
+  userId    Int       @map("user_id")
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("password_resets")
+}
+
+// ───────────────────────────── Structure ─────────────────────────────
+
+model Faculty {
+  id          Int         @id @default(autoincrement())
+  name        String      @unique
+  code        String      @unique
+  specialties Specialty[]
+
+  @@map("faculties")
+}
+
+model Specialty {
+  id        Int    @id @default(autoincrement())
+  facultyId Int    @map("faculty_id")
+  name      String
+  code      String @unique
+
+  faculty   Faculty      @relation(fields: [facultyId], references: [id])
+  groups    Group[]
+  curricula Curriculum[]
+
+  @@map("specialties")
+}
+
+model Group {
+  id            Int    @id @default(autoincrement())
+  specialtyId   Int    @map("specialty_id")
+  name          String @unique
+  admissionYear Int    @map("admission_year")
+
+  specialty Specialty        @relation(fields: [specialtyId], references: [id])
+  students  Student[]
+  courses   TeacherSubject[]
+
+  @@map("groups")
+}
+
+model Student {
+  id            Int       @id @default(autoincrement())
+  userId        Int?      @unique @map("user_id")
+  groupId       Int       @map("group_id")
+  lastName      String    @map("last_name")
+  firstName     String    @map("first_name")
+  middleName    String?   @map("middle_name")
+  birthDate     DateTime  @map("birth_date") @db.Date
+  phone         String
+  email         String
+  cardNo        String    @unique @map("card_no")
+  admissionYear Int       @map("admission_year")
+  status        String    @default("studying")
+  archivedAt    DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user          User?                  @relation(fields: [userId], references: [id], onDelete: SetNull)
+  group         Group                  @relation(fields: [groupId], references: [id])
+  statusHistory StudentStatusHistory[]
+  enrollments   Enrollment[]
+  attendance    Attendance[]
+  grades        Grade[]
+  gradeHistory  GradeHistory[]
+  examResults   ExamResult[]
+
+  @@map("students")
+}
+
+model StudentStatusHistory {
+  id        Int      @id @default(autoincrement())
+  studentId Int      @map("student_id")
+  oldStatus String?  @map("old_status")
+  newStatus String   @map("new_status")
+  changedBy Int?     @map("changed_by")
+  changedAt DateTime @default(now()) @map("changed_at") @db.Timestamptz(6)
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  changer User?   @relation(fields: [changedBy], references: [id], onDelete: SetNull)
+
+  @@map("student_status_history")
+}
+
+model Teacher {
+  id         Int     @id @default(autoincrement())
+  userId     Int?    @unique @map("user_id")
+  lastName   String  @map("last_name")
+  firstName  String  @map("first_name")
+  middleName String? @map("middle_name")
+  phone      String
+  email      String  @unique
+  department String
+  position   String
+  dbLogin    String? @unique @map("db_login")
+
+  user    User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
+  courses TeacherSubject[]
+
+  @@map("teachers")
+}
+
+// ───────────────────────────── Curriculum ─────────────────────────────
+
+model Subject {
+  id                 Int                 @id @default(autoincrement())
+  name               String              @unique
+  code               String              @unique
+  credits            Int
+  hours              Int
+  curriculumSubjects CurriculumSubject[]
+  courses            TeacherSubject[]
+
+  @@map("subjects")
+}
+
+model AcademicPeriod {
+  id        Int      @id @default(autoincrement())
+  yearStart Int      @map("year_start")
+  term      String
+  startsOn  DateTime @map("starts_on") @db.Date
+  endsOn    DateTime @map("ends_on") @db.Date
+
+  courses TeacherSubject[]
+
+  @@unique([yearStart, term])
+  @@map("academic_periods")
+}
+
+model Curriculum {
+  id          Int @id @default(autoincrement())
+  specialtyId Int @map("specialty_id")
+  semesterNo  Int @map("semester_no")
+
+  specialty Specialty           @relation(fields: [specialtyId], references: [id])
+  subjects  CurriculumSubject[]
+
+  @@unique([specialtyId, semesterNo])
+  @@map("curricula")
+}
+
+model CurriculumSubject {
+  id           Int    @id @default(autoincrement())
+  curriculumId Int    @map("curriculum_id")
+  subjectId    Int    @map("subject_id")
+  hours        Int
+  credits      Int
+  controlForm  String @map("control_form")
+
+  curriculum Curriculum @relation(fields: [curriculumId], references: [id], onDelete: Cascade)
+  subject    Subject    @relation(fields: [subjectId], references: [id])
+
+  @@unique([curriculumId, subjectId])
+  @@map("curriculum_subjects")
+}
+
+/// «Курс»: преподаватель × дисциплина × группа × семестр.
+model TeacherSubject {
+  id        Int @id @default(autoincrement())
+  teacherId Int @map("teacher_id")
+  subjectId Int @map("subject_id")
+  groupId   Int @map("group_id")
+  periodId  Int @map("period_id")
+  hours     Int
+
+  teacher      Teacher        @relation(fields: [teacherId], references: [id])
+  subject      Subject        @relation(fields: [subjectId], references: [id])
+  group        Group          @relation(fields: [groupId], references: [id])
+  period       AcademicPeriod @relation(fields: [periodId], references: [id])
+  enrollments  Enrollment[]
+  lessons      Lesson[]
+  grades       Grade[]
+  gradeHistory GradeHistory[]
+  exams        Exam[]
+
+  @@unique([subjectId, groupId, periodId])
+  @@map("teacher_subjects")
+}
+
+model Enrollment {
+  id         Int      @id @default(autoincrement())
+  studentId  Int      @map("student_id")
+  courseId   Int      @map("course_id")
+  status     String   @default("active")
+  enrolledAt DateTime @default(now()) @map("enrolled_at") @db.Timestamptz(6)
+
+  student Student        @relation(fields: [studentId], references: [id])
+  course  TeacherSubject @relation(fields: [courseId], references: [id])
+
+  @@unique([studentId, courseId])
+  @@map("enrollments")
+}
+
+// ───────────────────────────── Schedule & journal ─────────────────────────────
+
+model Classroom {
+  id       Int      @id @default(autoincrement())
+  name     String   @unique
+  building String
+  capacity Int
+  lessons  Lesson[]
+
+  @@map("classrooms")
+}
+
+model Lesson {
+  id          Int      @id @default(autoincrement())
+  courseId    Int      @map("course_id")
+  classroomId Int      @map("classroom_id")
+  startsAt    DateTime @map("starts_at") @db.Timestamptz(6)
+  endsAt      DateTime @map("ends_at") @db.Timestamptz(6)
+  topic       String?
+
+  course     TeacherSubject @relation(fields: [courseId], references: [id])
+  classroom  Classroom      @relation(fields: [classroomId], references: [id])
+  attendance Attendance[]
+  grades     Grade[]
+
+  @@map("schedule")
+}
+
+model Attendance {
+  id        Int     @id @default(autoincrement())
+  lessonId  Int     @map("lesson_id")
+  studentId Int     @map("student_id")
+  status    String
+  comment   String?
+
+  lesson  Lesson  @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [studentId], references: [id])
+
+  @@unique([lessonId, studentId])
+  @@map("attendance")
+}
+
+model Grade {
+  id           Int      @id @default(autoincrement())
+  courseId     Int      @map("course_id")
+  studentId    Int      @map("student_id")
+  lessonId     Int?     @map("lesson_id")
+  kind         String
+  value        Int
+  comment      String?
+  examResultId Int?     @map("exam_result_id")
+  createdBy    Int      @map("created_by")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  course     TeacherSubject @relation(fields: [courseId], references: [id])
+  student    Student        @relation(fields: [studentId], references: [id])
+  lesson     Lesson?        @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+  examResult ExamResult?    @relation(fields: [examResultId], references: [id], onDelete: SetNull)
+  creator    User           @relation("GradeCreatedBy", fields: [createdBy], references: [id])
+
+  // Не более одной итоговой оценки студента по курсу.
+  @@unique([studentId, courseId], map: "grades_final_unique", where: raw("kind = 'final'"))
+  @@map("grades")
+}
+
+/// Снимок изменения оценки; grade_id без FK, чтобы история пережила удаление оценки.
+model GradeHistory {
+  id         Int      @id @default(autoincrement())
+  gradeId    Int      @map("grade_id")
+  studentId  Int      @map("student_id")
+  courseId   Int      @map("course_id")
+  operation  String
+  oldValue   Int?     @map("old_value")
+  newValue   Int?     @map("new_value")
+  oldComment String?  @map("old_comment")
+  newComment String?  @map("new_comment")
+  changedBy  Int?     @map("changed_by")
+  changedAt  DateTime @default(now()) @map("changed_at") @db.Timestamptz(6)
+
+  student Student        @relation(fields: [studentId], references: [id])
+  course  TeacherSubject @relation(fields: [courseId], references: [id])
+  changer User?          @relation("GradeChangedBy", fields: [changedBy], references: [id], onDelete: SetNull)
+
+  @@map("grade_history")
+}
+
+// ───────────────────────────── Tests & exams ─────────────────────────────
+
+model Exam {
+  id          Int       @id @default(autoincrement())
+  courseId    Int       @map("course_id")
+  kind        String
+  title       String
+  description String?
+  opensAt     DateTime? @map("opens_at") @db.Timestamptz(6)
+  closesAt    DateTime? @map("closes_at") @db.Timestamptz(6)
+  durationMin Int       @map("duration_min")
+  maxAttempts Int?      @map("max_attempts")
+  passPercent Int       @map("pass_percent")
+  publishedAt DateTime? @map("published_at") @db.Timestamptz(6)
+  createdBy   Int       @map("created_by")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  course    TeacherSubject @relation(fields: [courseId], references: [id])
+  creator   User           @relation("ExamCreatedBy", fields: [createdBy], references: [id])
+  questions Question[]
+  results   ExamResult[]
+
+  @@map("exams")
+}
+
+model Question {
+  id       Int    @id @default(autoincrement())
+  examId   Int    @map("exam_id")
+  text     String
+  type     String
+  points   Int
+  position Int
+
+  exam          Exam               @relation(fields: [examId], references: [id], onDelete: Cascade)
+  answers       Answer[]
+  resultAnswers ExamResultAnswer[]
+
+  @@map("questions")
+}
+
+model Answer {
+  id         Int     @id @default(autoincrement())
+  questionId Int     @map("question_id")
+  text       String
+  isCorrect  Boolean @default(false) @map("is_correct")
+  position   Int
+
+  question      Question           @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  resultAnswers ExamResultAnswer[]
+
+  // Target of the composite FK from exam_result_answers: the chosen answer belongs to the question.
+  @@unique([id, questionId])
+  @@map("answers")
+}
+
+/// Попытка прохождения теста/экзамена.
+model ExamResult {
+  id           Int       @id @default(autoincrement())
+  examId       Int       @map("exam_id")
+  studentId    Int       @map("student_id")
+  attemptNo    Int       @map("attempt_no")
+  startedAt    DateTime  @default(now()) @map("started_at") @db.Timestamptz(6)
+  deadlineAt   DateTime  @map("deadline_at") @db.Timestamptz(6)
+  finishedAt   DateTime? @map("finished_at") @db.Timestamptz(6)
+  status       String    @default("in_progress")
+  scorePercent Decimal?  @map("score_percent") @db.Decimal(5, 2)
+  passed       Boolean?
+
+  exam    Exam               @relation(fields: [examId], references: [id])
+  student Student            @relation(fields: [studentId], references: [id])
+  answers ExamResultAnswer[]
+  grades  Grade[]
+
+  @@unique([examId, studentId, attemptNo])
+  @@map("exam_results")
+}
+
+model ExamResultAnswer {
+  id         Int @id @default(autoincrement())
+  resultId   Int @map("result_id")
+  questionId Int @map("question_id")
+  answerId   Int @map("answer_id")
+
+  result   ExamResult @relation(fields: [resultId], references: [id], onDelete: Cascade)
+  question Question   @relation(fields: [questionId], references: [id])
+  answer   Answer     @relation(fields: [answerId, questionId], references: [id, questionId])
+
+  @@unique([resultId, answerId])
+  @@map("exam_result_answers")
+}
+
+// ───────────────────────────── Misc ─────────────────────────────
+
+model Notification {
+  id              Int       @id @default(autoincrement())
+  recipientUserId Int       @map("recipient_user_id")
+  senderUserId    Int?      @map("sender_user_id")
+  kind            String
+  title           String
+  body            String
+  readAt          DateTime? @map("read_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  recipient User  @relation("NotificationRecipient", fields: [recipientUserId], references: [id], onDelete: Cascade)
+  sender    User? @relation("NotificationSender", fields: [senderUserId], references: [id], onDelete: SetNull)
+
+  @@map("notifications")
+}
+
+model AuditLog {
+  id          Int      @id @default(autoincrement())
+  actorUserId Int?     @map("actor_user_id")
+  dbUser      String   @map("db_user")
+  tableName   String   @map("table_name")
+  operation   String
+  recordId    Int?     @map("record_id")
+  oldData     Json?    @map("old_data") @db.JsonB
+  newData     Json?    @map("new_data") @db.JsonB
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  actor User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@map("audit_logs")
+}
+
+model Setting {
+  key   String @id
+  value String
+
+  @@map("settings")
+}

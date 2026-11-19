@@ -14,15 +14,18 @@
     "db:migrate": "prisma migrate deploy",
     "db:admin": "bun scripts/db-admin.ts",
     "db:seed": "bun prisma/seed.ts",
-    "db:reset": "prisma migrate reset --force",
+    "db:reset": "bun scripts/prisma-reset.ts && bun scripts/db-admin.ts",
     "db:test:reset": "bun scripts/db-test-reset.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
+    "@prisma/adapter-pg": "7.10",
+    "@prisma/client": "7.10",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "lucide-react": "^1.76.0",
     "next": "16.4.6",
+    "pg": "^8.23.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "shadcn": "^4.23.0",
@@ -31,10 +34,12 @@
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
+    "prisma": "7.10",
     "tailwindcss": "4.3.3",
     "typescript": "^5",
     "vitest": "^5.1.1"
