@@ -28,7 +28,7 @@ DECLARE
     uid integer := fn_current_actor();
 BEGIN
     IF uid IS NULL THEN
-        RAISE EXCEPTION 'SU_NO_ACTOR: acting user is not set' USING ERRCODE = 'P0001';
+        RAISE EXCEPTION 'SU_NO_ACTOR: не задан действующий пользователь';
     END IF;
     RETURN uid;
 END
@@ -149,5 +149,9 @@ BEGIN
 END
 $$;
 
-CREATE TRIGGER trg_student_auto_enroll AFTER INSERT OR UPDATE OF group_id ON students
+-- UPDATE OF fires when the column is merely listed in SET, so filter on a real change.
+CREATE TRIGGER trg_student_auto_enroll AFTER INSERT ON students
     FOR EACH ROW EXECUTE FUNCTION student_auto_enroll();
+CREATE TRIGGER trg_student_auto_enroll_group AFTER UPDATE OF group_id ON students
+    FOR EACH ROW WHEN (OLD.group_id IS DISTINCT FROM NEW.group_id)
+    EXECUTE FUNCTION student_auto_enroll();

@@ -39,7 +39,7 @@ describe("actor, audit, history, auto-enrollment", () => {
     await withTx(appPool, async (c) => {
       const { rows } = await c.query(`SELECT fn_current_actor() AS a`);
       expect(rows[0].a).toBeNull();
-      await expect(c.query(`SAVEPOINT s`).then(() => c.query(`SELECT fn_require_actor()`))).rejects.toThrow(
+      await expect(c.query(`SELECT fn_require_actor()`)).rejects.toThrow(
         /SU_NO_ACTOR/,
       );
     });
@@ -87,6 +87,8 @@ describe("actor, audit, history, auto-enrollment", () => {
         ts.rows[0].id,
       ]);
       expect(rows[0].n).toBe(3);
+      const st = await c.query(`SELECT DISTINCT status FROM enrollments WHERE course_id = $1`, [ts.rows[0].id]);
+      expect(st.rows).toEqual([{ status: "active" }]);
     });
   });
 
@@ -104,6 +106,99 @@ describe("actor, audit, history, auto-enrollment", () => {
         [st.rows[0].id, w.course.id],
       );
       expect(rows).toEqual([{ status: "active" }]);
+    });
+  });
+  const newStudent = (c: import("pg").PoolClient, groupId: number, extra = "", tag = "") =>
+    c.query<{ id: number }>(
+      `INSERT INTO students (group_id, last_name, first_name, birth_date, phone, email, card_no, admission_year ${extra ? ", " + extra.split("=")[0] : ""})
+       VALUES ($1, 'Т', 'Т', DATE '2005-01-01', '+77030000000', 'x.' || $2::text || '@s.test', 'X-' || $2::text,
+               extract(year FROM CURRENT_DATE)::int ${extra ? ", " + extra.split("=")[1] : ""}) RETURNING id`,
+      [groupId, `${Date.now()}${tag}${Math.random()}`],
+    );
+
+  const enrollStatus = async (c: import("pg").PoolClient, studentId: number, courseId: number) =>
+    (
+      await c.query(`SELECT status FROM enrollments WHERE student_id = $1 AND course_id = $2`, [
+        studentId,
+        courseId,
+      ])
+    ).rows.map((r) => r.status);
+
+  test("dropped enrollment is re-activated when student returns to the group", async () => {
+    await withTx(appPool, async (c) => {
+      const w = await makeWorld(c);
+      const s = w.students[0];
+      await c.query(`UPDATE enrollments SET status = 'dropped' WHERE student_id = $1`, [s.id]);
+      await c.query(`UPDATE students SET group_id = $2 WHERE id = $1`, [s.id, w.otherGroup.id]);
+      expect(await enrollStatus(c, s.id, w.course.id)).toEqual(["dropped"]);
+      await c.query(`UPDATE students SET group_id = $2 WHERE id = $1`, [s.id, w.group.id]);
+      expect(await enrollStatus(c, s.id, w.course.id)).toEqual(["active"]);
+    });
+  });
+
+  test("same group_id update does not re-activate dropped enrollment", async () => {
+    await withTx(appPool, async (c) => {
+      const w = await makeWorld(c);
+      const s = w.students[0];
+      await c.query(`UPDATE enrollments SET status = 'dropped' WHERE student_id = $1`, [s.id]);
+      await c.query(`UPDATE students SET group_id = group_id, last_name = 'Другая' WHERE id = $1`, [s.id]);
+      expect(await enrollStatus(c, s.id, w.course.id)).toEqual(["dropped"]);
+    });
+  });
+
+  test("archived and non-studying students are not auto-enrolled", async () => {
+    await withTx(appPool, async (c) => {
+      const w = await makeWorld(c);
+      const a = await newStudent(c, w.group.id, "archived_at=now()", "a");
+      const l = await newStudent(c, w.group.id, "status='academic_leave'", "l");
+      expect(await enrollStatus(c, a.rows[0].id, w.course.id)).toEqual([]);
+      expect(await enrollStatus(c, l.rows[0].id, w.course.id)).toEqual([]);
+      // a new course skips them too
+      const sub = await c.query(
+        `INSERT INTO subjects (name, code, credits, hours) VALUES ('Доп2', 'Y-' || $1::text, 3, 36) RETURNING id`,
+        [Date.now()],
+      );
+      const ts = await c.query(
+        `INSERT INTO teacher_subjects (teacher_id, subject_id, group_id, period_id, hours)
+         VALUES ($1, $2, $3, $4, 36) RETURNING id`,
+        [w.teacher.id, sub.rows[0].id, w.group.id, w.period.id],
+      );
+      const { rows } = await c.query(
+        `SELECT student_id FROM enrollments WHERE course_id = $1 AND student_id = ANY($2::int[])`,
+        [ts.rows[0].id, [a.rows[0].id, l.rows[0].id]],
+      );
+      expect(rows).toEqual([]);
+    });
+  });
+
+  test("group change enrolls only into current-period courses of the new group", async () => {
+    await withTx(appPool, async (c) => {
+      const w = await makeWorld(c);
+      const mkSubject = async (code: string) =>
+        (
+          await c.query(
+            `INSERT INTO subjects (name, code, credits, hours) VALUES ($1, $1 || $2::text, 3, 36) RETURNING id`,
+            [code, Date.now()],
+          )
+        ).rows[0].id as number;
+      const oldPeriod = await c.query(
+        `INSERT INTO academic_periods (year_start, term, starts_on, ends_on)
+         VALUES (1990, 'fall', DATE '1990-09-01', DATE '1991-01-20') RETURNING id`,
+      );
+      const mkCourse = async (code: string, periodId: number) =>
+        (
+          await c.query(
+            `INSERT INTO teacher_subjects (teacher_id, subject_id, group_id, period_id, hours)
+             VALUES ($1, $2, $3, $4, 36) RETURNING id`,
+            [w.teacher.id, await mkSubject(code), w.otherGroup.id, periodId],
+          )
+        ).rows[0].id as number;
+      const current = await mkCourse("CUR", w.period.id);
+      const past = await mkCourse("PAST", oldPeriod.rows[0].id);
+      const s = w.students[0];
+      await c.query(`UPDATE students SET group_id = $2 WHERE id = $1`, [s.id, w.otherGroup.id]);
+      expect(await enrollStatus(c, s.id, current)).toEqual(["active"]);
+      expect(await enrollStatus(c, s.id, past)).toEqual([]);
     });
   });
 });
