@@ -27,8 +27,7 @@ END
 $$;
 
 -- ---------------------------------------------------------------- grades
--- Replaces the 0005 version. New: (a) the exam-linked branch also checks who writes; (b) the
--- plain branch pins created_by to the actor (INSERT) and makes it immutable (UPDATE), except
+-- Replaces the 0005 version. New: the plain branch pins created_by to the actor (INSERT) and makes it immutable (UPDATE), except
 -- for administrators.
 CREATE OR REPLACE FUNCTION grade_check() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -54,15 +53,8 @@ BEGIN
         ) THEN
             RAISE EXCEPTION 'SU_FORBIDDEN: итоговая оценка не соответствует завершённому экзамену этого студента по этому курсу';
         END IF;
-        -- Who may touch it: an administrator, the course teacher, the student of the result, or no
-        -- actor at all (the exam engine's sweep of expired attempts). Another teacher may not.
-        actor := fn_current_actor();
-        IF actor IS NOT NULL
-           AND fn_actor_role() IS DISTINCT FROM 'admin'
-           AND NOT COALESCE(fn_teacher_can_grade(actor, NEW.course_id), false)
-           AND NOT EXISTS (SELECT 1 FROM students s WHERE s.id = NEW.student_id AND s.user_id = actor) THEN
-            RAISE EXCEPTION 'SU_NOT_COURSE_TEACHER: итоговую оценку за экзамен может менять только преподаватель курса, сам студент или администратор';
-        END IF;
+        -- Who may write it directly is checked by trg_grade_exam_actor (see below); the engine's
+        -- own writes run as the owner and must not depend on the reader's session.
         -- The engine only raises a final grade; lowering it stays with the course teacher or admin.
         IF TG_OP = 'UPDATE' AND NEW.value < OLD.value
            AND fn_actor_role() IS DISTINCT FROM 'admin'
@@ -94,6 +86,27 @@ BEGIN
     RETURN NEW;
 END
 $$;
+
+-- Direct writes to an exam-linked grade: only an administrator or the course teacher (or no actor
+-- at all). The student of the result gets no exception: he must not edit his own grade.
+-- WHEN uses current_user like the guards below: the exam engine runs as the owner inside its
+-- SECURITY DEFINER routines (fn_close_expired_attempts may be called by any reader), so it skips this.
+CREATE FUNCTION grade_exam_actor_check() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+    actor integer := fn_current_actor();
+BEGIN
+    IF actor IS NOT NULL AND fn_actor_role() IS DISTINCT FROM 'admin'
+       AND NOT COALESCE(fn_teacher_can_grade(actor, NEW.course_id), false) THEN
+        RAISE EXCEPTION 'SU_NOT_COURSE_TEACHER: итоговую оценку за экзамен может менять только преподаватель курса или администратор';
+    END IF;
+    RETURN NEW;
+END
+$$;
+
+CREATE TRIGGER trg_grade_exam_actor BEFORE INSERT OR UPDATE ON grades
+    FOR EACH ROW WHEN (current_user <> 'su_owner' AND NEW.exam_result_id IS NOT NULL)
+    EXECUTE FUNCTION grade_exam_actor_check();
 
 -- ---------------------------------------------------------------- notifications
 -- Outside our own SECURITY DEFINER routines (low-GPA notice, owner seed: current_user is the owner
@@ -157,4 +170,9 @@ CREATE TRIGGER trg_student_protected_fields BEFORE UPDATE OF archived_at, group_
     FOR EACH ROW WHEN (current_user <> 'su_owner'
                        AND (OLD.archived_at IS DISTINCT FROM NEW.archived_at
                             OR OLD.group_id IS DISTINCT FROM NEW.group_id))
+    EXECUTE FUNCTION student_protected_fields();
+
+-- A student cannot be inserted already archived either (WHEN cannot mention OLD on INSERT).
+CREATE TRIGGER trg_student_protected_insert BEFORE INSERT ON students
+    FOR EACH ROW WHEN (current_user <> 'su_owner' AND NEW.archived_at IS NOT NULL)
     EXECUTE FUNCTION student_protected_fields();

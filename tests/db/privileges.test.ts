@@ -500,6 +500,61 @@ describe("fix round 1: grade rules (F5)", () => {
       ).rejects.toThrow(/SU_NOT_COURSE_TEACHER/);
     }));
 
+  test("exam-linked grade: other teacher via su_app is refused, own student too", async () => {
+    for (const who of [own.teacher.userId, other.students[0].userId]) {
+      await withTx(appPool, async (c) => {
+        await asActor(c, who);
+        await failsWith(c, /SU_NOT_COURSE_TEACHER/, () =>
+          c.query("UPDATE grades SET comment = 'правка' WHERE id = $1", [examGradeId]),
+        );
+      });
+    }
+  });
+
+  test("fn_close_expired_attempts under a foreign actor still writes the final grade (R1)", async () => {
+    for (const pick of [
+      (w: World) => w.otherTeacher.userId,
+      (w: World) => w.students[1].userId,
+    ]) {
+      await withTx(ownerPool, async (c) => {
+        const w = await makeWorld(c);
+        await asActor(c, w.teacher.userId);
+        const e = await c.query(
+          `INSERT INTO exams (course_id, kind, title, opens_at, closes_at, duration_min, max_attempts,
+                              pass_percent, created_by)
+           VALUES ($1, 'exam', 'X', now() - interval '3 hours', now() + interval '3 hours', 30, 3, 50, $2)
+           RETURNING id`,
+          [w.course.id, w.teacher.userId],
+        );
+        const q = await c.query(
+          `INSERT INTO questions (exam_id, text, type, points, position)
+           VALUES ($1, 'Q', 'single', 1, 1) RETURNING id`,
+          [e.rows[0].id],
+        );
+        await c.query(
+          `INSERT INTO answers (question_id, text, is_correct, position)
+           VALUES ($1, 'A', true, 1), ($1, 'B', false, 2)`,
+          [q.rows[0].id],
+        );
+        await c.query("UPDATE exams SET published_at = now() WHERE id = $1", [e.rows[0].id]);
+        await c.query(
+          `INSERT INTO exam_results (exam_id, student_id, attempt_no, started_at, deadline_at)
+           VALUES ($1, $2, 1, now() - interval '2 hours', now() - interval '90 minutes')`,
+          [e.rows[0].id, w.students[0].id],
+        );
+        await c.query("SET LOCAL ROLE su_app");
+        await asActor(c, pick(w));
+        const r = await c.query("SELECT fn_close_expired_attempts() AS n");
+        expect(r.rows[0].n).toBe(1);
+        const g = await c.query(
+          "SELECT value FROM grades WHERE student_id = $1 AND kind = 'final' AND exam_result_id IS NOT NULL",
+          [w.students[0].id],
+        );
+        expect(g.rows).toHaveLength(1);
+      });
+    }
+  });
+
   test("the course teacher may edit the exam-linked grade's comment", () =>
     withTx(teacher2Pool, async (c) => {
       await c.query("UPDATE grades SET comment = 'свой' WHERE id = $1", [examGradeId]);
@@ -546,6 +601,18 @@ describe("fix round 1: student archive/group only through procedures (F6)", () =
       ]);
     });
   });
+
+  test("direct INSERT of an already archived student is refused for non-owners", () =>
+    withTx(appPool, async (c) => {
+      await asActor(c, own.adminUserId);
+      await expect(
+        c.query(
+          `INSERT INTO students (group_id, last_name, first_name, birth_date, phone, email, card_no, admission_year, archived_at)
+           VALUES ($1, 'А', 'Б', DATE '2005-01-01', '+70000000000', 'arch-ins@example.test', 'ARCH-INS', 2024, now())`,
+          [own.group.id],
+        ),
+      ).rejects.toThrow(/SU_FORBIDDEN/);
+    }));
 
   test("sp_transfer_student still changes the group for the administrator", () =>
     withTx(appPool, async (c) => {

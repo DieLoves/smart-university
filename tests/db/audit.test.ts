@@ -148,8 +148,9 @@ describe("actor, audit, history, auto-enrollment", () => {
     });
   });
 
+  // Inserts an already archived student directly, which only the owner may do (privileges.test.ts).
   test("archived and non-studying students are not auto-enrolled", async () => {
-    await withTx(appPool, async (c) => {
+    await withTx(ownerPool, async (c) => {
       const w = await makeWorld(c);
       const a = await newStudent(c, w.group.id, "archived_at=now()", "a");
       const l = await newStudent(c, w.group.id, "status='academic_leave'", "l");
