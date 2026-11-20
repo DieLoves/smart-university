@@ -42,6 +42,7 @@ async function StudentOverview() {
     );
   }
 
+  // A debt is a course (one entry per course), even when it is in debt for several reasons.
   const debtCount = data.debts.length;
 
   return (
@@ -50,7 +51,7 @@ async function StudentOverview() {
         <StatCard
           label="Средний балл"
           value={data.gpa === null ? "—" : formatGpa(data.gpa)}
-          hint={data.gpa === null ? "Оценок пока нет" : "По всем оценкам семестра"}
+          hint={data.gpa === null ? "Оценок пока нет" : "По всем оценкам"}
           icon={Star}
         />
         <StatCard
@@ -84,11 +85,15 @@ async function StudentOverview() {
             </p>
             <ul className="divide-y">
               {data.debts.map((debt) => (
-                <li key={`${debt.courseId}-${debt.reason}`} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 px-5 py-3">
+                <li key={debt.courseId} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-5 py-3">
                   <p className="font-medium">{debt.subject}</p>
-                  <span className="rounded-sm bg-grade-2-bg px-2 py-0.5 text-sm font-medium text-grade-2">
-                    {DEBT_REASON[debt.reason]}
-                  </span>
+                  <ul aria-label="Причины" className="flex flex-wrap gap-1.5">
+                    {debt.reasons.map((reason) => (
+                      <li key={reason} className="rounded-sm bg-grade-2-bg px-2 py-0.5 text-sm font-medium text-grade-2">
+                        {DEBT_REASON[reason]}
+                      </li>
+                    ))}
+                  </ul>
                 </li>
               ))}
             </ul>

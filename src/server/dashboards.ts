@@ -80,7 +80,8 @@ export type StudentDashboard = {
   gpa: number | null;
   /** Share of attended lessons, %; excused absences are not counted. */
   attendance: number | null;
-  debts: { courseId: number; subject: string; reason: DebtReason }[];
+  /** One entry per course in debt; a course may be in debt for several reasons at once. */
+  debts: { courseId: number; subject: string; reasons: DebtReason[] }[];
 };
 
 /** null when the user has no student card. GPA, attendance and debts come from the SQL layer. */
@@ -95,11 +96,13 @@ export async function getStudentDashboard(userId: number): Promise<StudentDashbo
     prisma.$queryRaw<{ gpa: number | null; attendance: number | null }[]>`
       SELECT fn_student_gpa(${student.id}::int)::float8 AS gpa,
              fn_attendance_percent(${student.id}::int)::float8 AS attendance`,
+    // v_academic_debts has one row per (course, reason): group the reasons of each course.
     prisma.$queryRaw<StudentDashboard["debts"]>`
-      SELECT course_id AS "courseId", subject_name AS subject, reason
+      SELECT course_id AS "courseId", subject_name AS subject, array_agg(reason ORDER BY reason) AS reasons
         FROM v_academic_debts
        WHERE student_id = ${student.id}
-       ORDER BY subject_name, reason`,
+       GROUP BY course_id, subject_name
+       ORDER BY subject_name`,
   ]);
 
   return { group: student.group.name, gpa: stats?.gpa ?? null, attendance: stats?.attendance ?? null, debts };

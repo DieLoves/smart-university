@@ -37,11 +37,16 @@ export function LoginForm() {
   // Ошибки полей от zod: { email?: string[], password?: string[] }. Показываем первую под полем.
   const errors = state.fieldErrors ?? {};
 
-  // После неудачной отправки переводим фокус на первое поле с ошибкой: с клавиатуры и экранным
-  // диктором не нужно искать, что исправлять. Срабатывает на каждый новый ответ сервера (state).
+  // После неудачной отправки переводим фокус: на первое поле с ошибкой, а если ошибки полей нет
+  // (неверный пароль) — на общее сообщение. Так с клавиатуры не нужно искать, что исправлять, а
+  // экранный диктор зачитывает ошибку даже при повторе того же текста: role="alert" сам по себе
+  // молчит, если сообщение не изменилось, а переход фокуса озвучивается всегда.
+  // Эффект срабатывает на каждый ответ сервера: action каждый раз возвращает новый объект state.
   const formRef = useRef<HTMLFormElement>(null);
+  const alertRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    formRef.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus();
+    const invalidField = formRef.current?.querySelector<HTMLElement>("[aria-invalid=true]");
+    (invalidField ?? alertRef.current)?.focus();
   }, [state]);
 
   return (
@@ -49,9 +54,10 @@ export function LoginForm() {
     // по-разному. Проверяет сервер, а ошибки мы рисуем сами, под полями.
     <form ref={formRef} action={action} noValidate className="flex flex-col gap-6">
       {/* Общая ошибка формы (неверный пароль, учётная запись не активна). role="alert" у Alert
-          заставляет экранный диктор прочитать её сразу после появления. */}
+          зачитывает её при появлении; tabIndex={-1} позволяет переводить на неё фокус из кода
+          (см. эффект выше), не добавляя лишнюю остановку при обходе Tab. */}
       {state.message && !state.ok ? (
-        <Alert variant="destructive">
+        <Alert ref={alertRef} tabIndex={-1} variant="destructive" className="outline-none">
           <CircleAlert aria-hidden />
           <AlertDescription>{state.message}</AlertDescription>
         </Alert>
