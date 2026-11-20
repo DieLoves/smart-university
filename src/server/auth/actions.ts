@@ -21,7 +21,7 @@ const raw = (formData: FormData) => Object.fromEntries(formData);
 
 const LOGIN_FAILURES = {
   invalid: "Неверный e-mail или пароль",
-  pending: "Учётная запись ещё не подтверждена администратором",
+  pending: "Учётная запись ожидает активации администратором",
   blocked: "Учётная запись заблокирована",
 } as const;
 

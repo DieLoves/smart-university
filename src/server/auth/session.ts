@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import type { RoleCode } from "@/server/db";
 import {
   createSessionRecord,
@@ -28,7 +29,11 @@ export async function getRequestMeta(): Promise<RequestMeta> {
 // React cache() only de-duplicates the lookup within one render.
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
-  return token ? findUserBySessionToken(token) : null;
+  if (!token) return null;
+  // The lookup compares the expiry with the current time: it belongs to the request itself, never
+  // to a prerendered (prefetched) shell. Without this, Cache Components rejects `new Date()`.
+  await connection();
+  return findUserBySessionToken(token);
 });
 
 export async function requireUser(): Promise<CurrentUser> {

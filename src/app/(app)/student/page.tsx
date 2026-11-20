@@ -1,0 +1,100 @@
+import { Suspense } from "react";
+import type { Metadata } from "next";
+import { CalendarCheck, CircleAlert, Star, UsersRound } from "lucide-react";
+import { requireRole } from "@/server/auth/session";
+import { getStudentDashboard, type DebtReason } from "@/server/dashboards";
+import { formatGpa, plural } from "@/lib/format";
+import { EmptyState } from "@/components/common/empty-state";
+import { StatGridSkeleton } from "@/components/common/page-skeleton";
+import { PageHeader } from "@/components/common/page-header";
+import { StatCard } from "@/components/common/stat-card";
+import { Card } from "@/components/ui/card";
+
+export const metadata: Metadata = { title: "Кабинет" };
+
+const DEBT_REASON: Record<DebtReason, string> = {
+  low_grade: "Средний балл ниже 3",
+  low_attendance: "Посещаемость ниже 50\u00a0%",
+  exam_failed: "Экзамен не сдан",
+};
+
+export default function StudentDashboardPage() {
+  return (
+    <div className="flex flex-col gap-8">
+      <PageHeader title="Кабинет" description="Ваша успеваемость и академические долги." />
+      <Suspense fallback={<StatGridSkeleton />}>
+        <StudentOverview />
+      </Suspense>
+    </div>
+  );
+}
+
+async function StudentOverview() {
+  const user = await requireRole("student");
+  const data = await getStudentDashboard(user.id);
+
+  if (!data) {
+    return (
+      <EmptyState
+        title="Карточка студента не привязана"
+        description="Попросите администратора связать вашу учётную запись с карточкой студента."
+      />
+    );
+  }
+
+  const debtCount = data.debts.length;
+
+  return (
+    <>
+      <section aria-label="Показатели" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard
+          label="Средний балл"
+          value={data.gpa === null ? "—" : formatGpa(data.gpa)}
+          hint={data.gpa === null ? "Оценок пока нет" : "По всем оценкам семестра"}
+          icon={Star}
+        />
+        <StatCard
+          label="Академические долги"
+          value={debtCount}
+          hint={debtCount === 0 ? "Все дисциплины в порядке" : "Закройте до начала сессии"}
+          icon={CircleAlert}
+        />
+        <StatCard
+          label="Посещаемость"
+          value={data.attendance === null ? "—" : `${Math.round(data.attendance)}\u00a0%`}
+          hint="Без уважительных пропусков"
+          icon={CalendarCheck}
+        />
+        <StatCard label="Группа" value={data.group} icon={UsersRound} />
+      </section>
+
+      <section aria-labelledby="debts-heading" className="flex flex-col gap-3">
+        <h2 id="debts-heading" className="text-lg font-semibold">
+          Долги
+        </h2>
+        {debtCount === 0 ? (
+          <EmptyState
+            title="Долгов нет"
+            description={"По всем дисциплинам средний балл не ниже 3, посещаемость не ниже 50\u00a0%, экзамены сданы."}
+          />
+        ) : (
+          <Card className="gap-0 py-0">
+            <p className="border-b px-5 py-3 text-sm text-muted-foreground">
+              {debtCount} {plural(debtCount, ["долг", "долга", "долгов"])}: каждый закрывается у преподавателя дисциплины.
+            </p>
+            <ul className="divide-y">
+              {data.debts.map((debt) => (
+                <li key={`${debt.courseId}-${debt.reason}`} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 px-5 py-3">
+                  <p className="font-medium">{debt.subject}</p>
+                  <span className="rounded-sm bg-grade-2-bg px-2 py-0.5 text-sm font-medium text-grade-2">
+                    {DEBT_REASON[debt.reason]}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+      </section>
+    </>
+  );
+}
