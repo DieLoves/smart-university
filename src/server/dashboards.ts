@@ -92,6 +92,10 @@ export async function getStudentDashboard(userId: number): Promise<StudentDashbo
   });
   if (!student) return null;
 
+  // Views never write: an abandoned attempt past its deadline is scored first (no cron), so the
+  // final exam grade is already in GPA and debts. Runs as su_app and needs no actor.
+  await prisma.$queryRaw`SELECT fn_close_expired_attempts()`;
+
   const [[stats], debts] = await Promise.all([
     prisma.$queryRaw<{ gpa: number | null; attendance: number | null }[]>`
       SELECT fn_student_gpa(${student.id}::int)::float8 AS gpa,
