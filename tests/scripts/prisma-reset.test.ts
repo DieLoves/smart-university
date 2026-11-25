@@ -7,7 +7,7 @@ describe("assertResettable", () => {
     ["postgresql://su_owner:pw@localhost:5433/smartuni_test", "smartuni_test"],
     ["postgresql://su_owner:pw@127.0.0.1:5433/smartuni_test?schema=public", "smartuni_test"],
   ])("allows %s", (url, db) => {
-    expect(assertResettable(url)).toBe(db);
+    expect(assertResettable(url, "5433")).toBe(db);
   });
 
   it.each([
@@ -18,7 +18,14 @@ describe("assertResettable", () => {
     ["a redirecting host parameter", "postgresql://su_owner:pw@127.0.0.1:5433/smartuni?host=/var/run/other"],
     ["a redirecting dbname parameter", "postgresql://su_owner:pw@127.0.0.1:5433/smartuni_test?dbname=prod"],
   ])("refuses %s", (_, url) => {
-    expect(() => assertResettable(url)).toThrow(/refusing to reset/);
+    expect(() => assertResettable(url, "5433")).toThrow(/refusing to reset/);
+  });
+
+  it("allows the configured port of a PostgreSQL installed without Docker", () => {
+    expect(assertResettable("postgresql://su_owner:pw@127.0.0.1:5432/smartuni", "5432")).toBe("smartuni");
+    expect(() =>
+      assertResettable("postgresql://su_owner:pw@127.0.0.1:5433/smartuni", "5432"),
+    ).toThrow(/refusing to reset/);
   });
 
   it("refuses an unparsable URL", () => {

@@ -30,7 +30,7 @@ const WEEKS = 6; // first weeks of the period, only lessons that have already st
 /** Only the dev database: the demo/test guard of prisma-reset plus an exact name check. */
 export function assertLoadTarget(url: string): void {
   if (assertResettable(url) !== "smartuni") {
-    throw new Error("seed-load: нагрузочные данные только для базы smartuni (127.0.0.1:5433)");
+    throw new Error("seed-load: нагрузочные данные только для локальной базы smartuni");
   }
 }
 

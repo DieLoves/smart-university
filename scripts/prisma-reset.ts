@@ -17,17 +17,22 @@ import { loadDotEnv } from "./db-admin";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const ALLOWED_HOSTS = new Set(["127.0.0.1", "localhost"]);
-const ALLOWED_PORT = "5433";
+// Docker publishes PostgreSQL on 5433 (default). A natively installed PostgreSQL (setup without
+// Docker, docs/setup-without-docker.md) usually listens on 5432: SU_DB_PORT in .env says so.
+const DEFAULT_PORT = "5433";
 const ALLOWED_DATABASES = new Set(["smartuni", "smartuni_test"]);
 // libpq/Prisma URL parameters that could redirect the connection elsewhere.
 const REDIRECTING_PARAMS = ["host", "hostaddr", "port", "dbname", "service"];
 
 const CONSENT =
   "User decision 2026-11-19 (relayed by the coordinator session): agents may reset only the local " +
-  "databases smartuni_test and smartuni at 127.0.0.1:5433";
+  "databases smartuni_test and smartuni at 127.0.0.1 on the project port (SU_DB_PORT, default 5433)";
 
 /** Returns the database name if the URL is one of the two local project databases; throws otherwise. */
-export function assertResettable(url: string): string {
+export function assertResettable(
+  url: string,
+  allowedPort: string = process.env.SU_DB_PORT || DEFAULT_PORT,
+): string {
   let u: URL;
   try {
     u = new URL(url);
@@ -38,14 +43,14 @@ export function assertResettable(url: string): string {
   const redirect = REDIRECTING_PARAMS.find((p) => u.searchParams.has(p));
   if (
     !ALLOWED_HOSTS.has(u.hostname) ||
-    u.port !== ALLOWED_PORT ||
+    u.port !== allowedPort ||
     !ALLOWED_DATABASES.has(db) ||
     redirect
   ) {
     throw new Error(
       `prisma-reset: refusing to reset ${u.hostname}:${u.port || "(default)"}/${db}` +
         (redirect ? ` (URL parameter "${redirect}" is not allowed)` : "") +
-        ` — only smartuni or smartuni_test on 127.0.0.1/localhost:${ALLOWED_PORT} may be reset`,
+        ` — only smartuni or smartuni_test on 127.0.0.1/localhost:${allowedPort} may be reset`,
     );
   }
   return db;
@@ -54,8 +59,10 @@ export function assertResettable(url: string): string {
 /** Drops everything in the target database and re-applies all migrations (no seeding). */
 export function prismaMigrateReset(url: string, { quiet = false } = {}): void {
   assertResettable(url);
-  const prisma = join(root, "node_modules", ".bin", "prisma");
-  const result = spawnSync(prisma, ["migrate", "reset", "--force"], {
+  // The CLI entry point run by the current runtime (bun or node): node_modules/.bin/prisma is a
+  // shell script and cannot be spawned directly on Windows.
+  const prismaCli = join(root, "node_modules", "prisma", "build", "index.js");
+  const result = spawnSync(process.execPath, [prismaCli, "migrate", "reset", "--force"], {
     cwd: root,
     env: {
       ...process.env,
