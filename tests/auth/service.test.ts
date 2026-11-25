@@ -1,8 +1,10 @@
-import "./env";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { prisma, withActor } from "@/server/db";
+import { prisma, withActor, type Actor } from "@/server/db";
 import { hashPassword } from "@/server/auth/password";
 import { hashToken } from "@/server/auth/tokens";
+import { loginSchema } from "@/server/auth/schemas";
+import { ownerPool } from "../db/client";
+import { FACTORY_ADMIN_EMAIL } from "../db/factory";
 import {
   authenticate,
   changePassword,
@@ -26,19 +28,30 @@ function email(): string {
   return e;
 }
 
+/** Accounts are created by an administrator (users guard): the committed factory admin. */
+async function factoryAdmin(): Promise<Actor> {
+  const u = await prisma.user.findUniqueOrThrow({ where: { email: FACTORY_ADMIN_EMAIL } });
+  return { userId: u.id, role: "admin" };
+}
+
 async function mkUser(opts: { status?: string; role?: string } = {}) {
   const e = email();
   const role = await prisma.role.findUniqueOrThrow({ where: { code: opts.role ?? "student" } });
-  const user = await prisma.user.create({
-    data: {
-      email: e,
-      passwordHash: await hashPassword(PASSWORD),
-      roleId: role.id,
-      status: opts.status ?? "active",
-      displayName: "Тестов Тест",
-    },
-  });
+  const passwordHash = await hashPassword(PASSWORD);
+  const user = await withActor(await factoryAdmin(), (tx) =>
+    tx.user.create({
+      data: { email: e, passwordHash, roleId: role.id, status: opts.status ?? "active", displayName: "Тестов Тест" },
+    }),
+  );
   return { id: user.id, email: e, role: role.code as "admin" | "teacher" | "student" };
+}
+
+/** A session issued for the user's current password hash (what a fresh login would do). */
+async function issueSession(userId: number) {
+  const { passwordHash } = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+  const s = await createSessionRecord(userId, META, passwordHash);
+  if (!s) throw new Error("session was not issued");
+  return s;
 }
 
 async function mkAdmin() {
@@ -77,7 +90,7 @@ describe("authenticate", () => {
   it("login ok writes success history", async () => {
     const u = await mkUser();
     const r = await authenticate(u.email, PASSWORD, META);
-    expect(r).toEqual({ ok: true, userId: u.id, role: "student" });
+    expect(r).toMatchObject({ ok: true, userId: u.id, role: "student" });
     const h = await prisma.loginHistory.findMany({ where: { emailAttempted: u.email } });
     expect(h).toHaveLength(1);
     expect(h[0]).toMatchObject({ success: true, userId: u.id, ip: "127.0.0.1", userAgent: "vitest" });
@@ -102,7 +115,7 @@ describe("authenticate", () => {
   it("email case and spaces normalized", async () => {
     const u = await mkUser();
     const r = await authenticate(`  ${u.email.toUpperCase()}  `, PASSWORD, META);
-    expect(r).toEqual({ ok: true, userId: u.id, role: "student" });
+    expect(r).toMatchObject({ ok: true, userId: u.id, role: "student" });
   });
 
   it("pending user → pending", async () => {
@@ -126,7 +139,7 @@ describe("authenticate", () => {
 describe("sessions", () => {
   it("creates a session stored by hash and finds the user", async () => {
     const u = await mkUser();
-    const { token, expiresAt } = await createSessionRecord(u.id, META);
+    const { token, expiresAt } = await issueSession(u.id);
     const row = await prisma.session.findUniqueOrThrow({ where: { tokenHash: hashToken(token) } });
     expect(row.tokenHash).not.toBe(token);
     const days = (expiresAt.getTime() - Date.now()) / 86_400_000;
@@ -153,20 +166,20 @@ describe("sessions", () => {
         position: "Доцент",
       },
     });
-    const { token } = await createSessionRecord(u.id, META);
+    const { token } = await issueSession(u.id);
     expect((await findUserBySessionToken(token))?.displayName).toBe("Петров Пётр");
     await prisma.teacher.deleteMany({ where: { userId: u.id } });
   });
 
   it("displayName falls back to e-mail without a linked row", async () => {
     const u = await mkAdmin();
-    const { token } = await createSessionRecord(u.id, META);
+    const { token } = await issueSession(u.id);
     expect((await findUserBySessionToken(token))?.displayName).toBe(u.email);
   });
 
   it("expired session not found", async () => {
     const u = await mkUser();
-    const { token } = await createSessionRecord(u.id, META);
+    const { token } = await issueSession(u.id);
     await prisma.session.updateMany({
       where: { tokenHash: hashToken(token) },
       data: { expiresAt: new Date(Date.now() - 1000) },
@@ -177,16 +190,16 @@ describe("sessions", () => {
   it("unknown token and non-active user are not found", async () => {
     expect(await findUserBySessionToken("garbage")).toBeNull();
     const u = await mkUser();
-    const { token } = await createSessionRecord(u.id, META);
-    await prisma.user.update({ where: { id: u.id }, data: { status: "blocked" } });
+    const { token } = await issueSession(u.id);
+    await setUserStatus(await factoryAdmin(), u.id, "blocked");
     expect(await findUserBySessionToken(token)).toBeNull();
   });
 
   it("blocking kills existing sessions", async () => {
     const admin = await mkAdmin();
     const u = await mkUser();
-    const a = await createSessionRecord(u.id, META);
-    const b = await createSessionRecord(u.id, META);
+    const a = await issueSession(u.id);
+    const b = await issueSession(u.id);
     await setUserStatus({ userId: admin.id, role: "admin" }, u.id, "blocked");
     expect(await findUserBySessionToken(a.token)).toBeNull();
     expect(await findUserBySessionToken(b.token)).toBeNull();
@@ -203,6 +216,71 @@ describe("sessions", () => {
     const u = await mkUser({ status: "pending" });
     await setUserStatus({ userId: admin.id, role: "admin" }, u.id, "active");
     expect((await prisma.user.findUniqueOrThrow({ where: { id: u.id } })).status).toBe("active");
+  });
+
+  it("setUserStatus refuses a non-admin actor", async () => {
+    const teacher = await mkUser({ role: "teacher" });
+    const u = await mkUser();
+    await expect(setUserStatus({ userId: teacher.id, role: "teacher" }, u.id, "blocked")).rejects.toThrow();
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: u.id } })).status).toBe("active");
+  });
+
+  it("the database refuses a status change without an admin actor", async () => {
+    const u = await mkUser();
+    await expect(prisma.user.update({ where: { id: u.id }, data: { status: "blocked" } })).rejects.toThrow(
+      /SU_FORBIDDEN/,
+    );
+  });
+});
+
+describe("login vs password reset / block (session issuance)", () => {
+  async function loginCredential(mail: string) {
+    const r = await authenticate(mail, PASSWORD, META);
+    if (!r.ok) throw new Error("login failed");
+    return r;
+  }
+
+  it("a reset between password check and session creation issues no session", async () => {
+    const u = await mkUser();
+    const login = await loginCredential(u.email);
+    const t = await captureResetToken(u.email);
+    expect(await resetPassword(t, "brand-new-pass")).toBe("ok");
+    expect(await createSessionRecord(login.userId, META, login.credential)).toBeNull();
+    expect(await prisma.session.count({ where: { userId: u.id } })).toBe(0);
+  });
+
+  it("a block between password check and session creation issues no session", async () => {
+    const u = await mkUser();
+    const login = await loginCredential(u.email);
+    await setUserStatus(await factoryAdmin(), u.id, "blocked");
+    expect(await createSessionRecord(login.userId, META, login.credential)).toBeNull();
+    expect(await prisma.session.count({ where: { userId: u.id } })).toBe(0);
+  });
+
+  it("a password change committed while the session is being issued wins (row lock)", async () => {
+    const u = await mkUser();
+    const login = await loginCredential(u.email);
+    const c = await ownerPool.connect();
+    try {
+      await c.query("BEGIN");
+      await c.query("UPDATE users SET password_hash = 'changed-meanwhile' WHERE id = $1", [u.id]);
+      const pending = createSessionRecord(login.userId, META, login.credential);
+      // Give the session transaction time to queue behind the uncommitted change.
+      await new Promise((r) => setTimeout(r, 300));
+      await c.query("COMMIT");
+      expect(await pending).toBeNull();
+    } finally {
+      c.release();
+    }
+    expect(await prisma.session.count({ where: { userId: u.id } })).toBe(0);
+  });
+
+  it("an unchanged credential gets its session", async () => {
+    const u = await mkUser();
+    const login = await loginCredential(u.email);
+    const s = await createSessionRecord(login.userId, META, login.credential);
+    expect(s).not.toBeNull();
+    expect(await findUserBySessionToken(s!.token)).toMatchObject({ id: u.id });
   });
 });
 
@@ -276,9 +354,18 @@ describe("password reset", () => {
     expect(await resetPassword("no-such-token", "yet-another-1")).toBe("invalid");
   });
 
+  it("a successful reset voids the user's other unused reset links", async () => {
+    const u = await mkUser();
+    const t1 = await captureResetToken(u.email);
+    const t2 = await captureResetToken(u.email);
+    expect(await resetPassword(t2, "brand-new-pass")).toBe("ok");
+    expect(await resetPassword(t1, "another-pass-1")).toBe("invalid");
+    expect(await authenticate(u.email, "brand-new-pass", META)).toMatchObject({ ok: true });
+  });
+
   it("reset kills sessions", async () => {
     const u = await mkUser();
-    const { token } = await createSessionRecord(u.id, META);
+    const { token } = await issueSession(u.id);
     const t = await captureResetToken(u.email);
     expect(await resetPassword(t, "brand-new-pass")).toBe("ok");
     expect(await findUserBySessionToken(token)).toBeNull();
@@ -294,14 +381,35 @@ describe("password reset", () => {
 describe("changePassword", () => {
   it("change password with wrong old → wrong_password", async () => {
     const u = await mkUser();
-    expect(await changePassword(u.id, "not-the-old", "brand-new-pass")).toBe("wrong_password");
+    expect(await changePassword({ userId: u.id, role: u.role }, "not-the-old", "brand-new-pass")).toBe(
+      "wrong_password",
+    );
     expect(await authenticate(u.email, PASSWORD, META)).toMatchObject({ ok: true });
   });
 
   it("change password with right old updates the hash", async () => {
     const u = await mkUser();
-    expect(await changePassword(u.id, PASSWORD, "brand-new-pass")).toBe("ok");
+    expect(await changePassword({ userId: u.id, role: u.role }, PASSWORD, "brand-new-pass")).toBe("ok");
     expect(await authenticate(u.email, "brand-new-pass", META)).toMatchObject({ ok: true });
+  });
+
+  it("the audit trail records the user as the actor of his password change", async () => {
+    const u = await mkUser();
+    await changePassword({ userId: u.id, role: u.role }, PASSWORD, "brand-new-pass");
+    const audit = await prisma.auditLog.findFirst({
+      where: { tableName: "users", recordId: u.id, operation: "UPDATE" },
+      orderBy: { id: "desc" },
+    });
+    expect(audit?.actorUserId).toBe(u.id);
+  });
+});
+
+describe("loginSchema", () => {
+  it("limits the password to 200 characters with a Russian message", () => {
+    expect(loginSchema.safeParse({ email: "a@b.kz", password: "x".repeat(200) }).success).toBe(true);
+    const r = loginSchema.safeParse({ email: "a@b.kz", password: "x".repeat(201) });
+    expect(r.success).toBe(false);
+    expect(r.error?.issues[0].message).toBe("Пароль слишком длинный");
   });
 });
 

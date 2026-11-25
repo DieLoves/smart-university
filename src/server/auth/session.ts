@@ -48,8 +48,11 @@ export async function requireRole(...roles: RoleCode[]): Promise<CurrentUser> {
   return user;
 }
 
-export async function startSession(userId: number): Promise<void> {
-  const { token, expiresAt } = await createSessionRecord(userId, await getRequestMeta());
+/** false = the password or the status changed since the check (createSessionRecord). */
+export async function startSession(userId: number, credential: string): Promise<boolean> {
+  const session = await createSessionRecord(userId, await getRequestMeta(), credential);
+  if (!session) return false;
+  const { token, expiresAt } = session;
   (await cookies()).set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
@@ -57,6 +60,7 @@ export async function startSession(userId: number): Promise<void> {
     path: "/",
     expires: expiresAt,
   });
+  return true;
 }
 
 export async function endSession(): Promise<void> {

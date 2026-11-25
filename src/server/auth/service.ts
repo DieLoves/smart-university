@@ -27,7 +27,7 @@ export async function authenticate(
   password: string,
   meta: RequestMeta,
 ): Promise<
-  | { ok: true; userId: number; role: RoleCode }
+  | { ok: true; userId: number; role: RoleCode; credential: string }
   | { ok: false; reason: "invalid" | "pending" | "blocked" }
 > {
   const email = normalizeEmail(rawEmail);
@@ -56,19 +56,32 @@ export async function authenticate(
   });
 
   if (reason !== null || !user) return { ok: false, reason: reason ?? "invalid" };
-  return { ok: true, userId: user.id, role: user.role.code as RoleCode };
+  // credential = the hash the password was checked against; it never leaves the server.
+  return { ok: true, userId: user.id, role: user.role.code as RoleCode, credential: user.passwordHash };
 }
 
+/**
+ * Issues a session for a login that verified `credential` (authenticate). A reset or a block may
+ * commit between the password check and this call: the user row is locked (the same row a reset
+ * or a block updates before deleting sessions) and the session is issued only if the password
+ * hash is unchanged and the account is still active. null = refused.
+ */
 export async function createSessionRecord(
   userId: number,
   meta: RequestMeta,
-): Promise<{ token: string; expiresAt: Date }> {
+  credential: string,
+): Promise<{ token: string; expiresAt: Date } | null> {
   const token = newToken();
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
-  await prisma.session.create({
-    data: { tokenHash: hashToken(token), userId, expiresAt, ip: meta.ip, userAgent: meta.userAgent },
+  return prisma.$transaction(async (tx) => {
+    const [user] = await tx.$queryRaw<{ password_hash: string; status: string }[]>`
+      SELECT password_hash, status FROM users WHERE id = ${userId} FOR UPDATE`;
+    if (!user || user.password_hash !== credential || user.status !== "active") return null;
+    await tx.session.create({
+      data: { tokenHash: hashToken(token), userId, expiresAt, ip: meta.ip, userAgent: meta.userAgent },
+    });
+    return { token, expiresAt };
   });
-  return { token, expiresAt };
 }
 
 export async function findUserBySessionToken(token: string): Promise<CurrentUser | null> {
@@ -149,20 +162,27 @@ export async function resetPassword(token: string, newPassword: string): Promise
       data: { usedAt: new Date() },
     });
     if (claimed.count !== 1) return "invalid";
+    // Any other link the user requested is void now too.
+    await tx.passwordReset.updateMany({
+      where: { userId: row.userId, usedAt: null },
+      data: { usedAt: new Date() },
+    });
     await tx.user.update({ where: { id: row.userId }, data: { passwordHash } });
     await tx.session.deleteMany({ where: { userId: row.userId } });
     return "ok";
   });
 }
 
+/** The authenticated user changes his own password; the audit trail records him as the actor. */
 export async function changePassword(
-  userId: number,
+  actor: Actor,
   oldPassword: string,
   newPassword: string,
 ): Promise<"ok" | "wrong_password"> {
-  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: actor.userId } });
   if (!(await verifyPassword(user.passwordHash, oldPassword))) return "wrong_password";
-  await prisma.user.update({ where: { id: userId }, data: { passwordHash: await hashPassword(newPassword) } });
+  const passwordHash = await hashPassword(newPassword);
+  await withActor(actor, (tx) => tx.user.update({ where: { id: actor.userId }, data: { passwordHash } }));
   return "ok";
 }
 
@@ -171,6 +191,8 @@ export async function setUserStatus(
   userId: number,
   status: "pending" | "active" | "blocked",
 ): Promise<void> {
+  // The database refuses it too (users guard, 0009); this keeps the rule visible in the app.
+  if (actor.role !== "admin") throw new Error("setUserStatus: только администратор меняет статус учётной записи");
   await withActor(actor, async (tx) => {
     await tx.user.update({ where: { id: userId }, data: { status } });
     if (status === "blocked") await tx.session.deleteMany({ where: { userId } });

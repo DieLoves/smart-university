@@ -14,7 +14,7 @@ const MISMATCH = "Пароли не совпадают";
 
 export const loginSchema = z.object({
   email,
-  password: z.string().min(1, "Введите пароль"),
+  password: z.string().min(1, "Введите пароль").max(200, "Пароль слишком длинный"),
 });
 
 export const registerSchema = z

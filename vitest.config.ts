@@ -14,5 +14,7 @@ export default defineConfig({
     fileParallelism: false,
     include: ["tests/**/*.test.ts"],
     globalSetup: ["tests/db/setup.ts"],
+    // Before every test file: the app's DATABASE_URL points at the test database.
+    setupFiles: ["tests/setup-test-env.ts"],
   },
 });

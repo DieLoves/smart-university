@@ -32,7 +32,9 @@ export async function loginAction(_prev: FormState, formData: FormData): Promise
   const result = await authenticate(parsed.data.email, parsed.data.password, await getRequestMeta());
   if (!result.ok) return { ok: false, message: LOGIN_FAILURES[result.reason] };
 
-  await startSession(result.userId);
+  if (!(await startSession(result.userId, result.credential))) {
+    return { ok: false, message: LOGIN_FAILURES.invalid };
+  }
   redirect(dashboardPath(result.role));
 }
 
