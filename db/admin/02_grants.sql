@@ -31,11 +31,15 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO su_app;
 -- This is also the explicit grant of the exam engine (sp_start_exam, sp_finish_attempt,
 -- fn_close_expired_attempts), whose EXECUTE is revoked from PUBLIC in 0005_exams.
 GRANT EXECUTE ON ALL ROUTINES IN SCHEMA public TO su_app;
--- Internal routines are called only from other SECURITY DEFINER functions (Task 7).
+-- Internal routines are called only from other SECURITY DEFINER functions (Task 7) and triggers:
+-- fn_enroll_into_group_courses (0009) would let any su_app actor re-activate a dropped enrollment.
 DO $$
 BEGIN
     IF to_regprocedure('public.fn_finalize_attempt(integer, timestamptz)') IS NOT NULL THEN
         REVOKE EXECUTE ON FUNCTION fn_finalize_attempt(integer, timestamptz) FROM su_app;
+    END IF;
+    IF to_regprocedure('public.fn_enroll_into_group_courses(integer)') IS NOT NULL THEN
+        REVOKE EXECUTE ON FUNCTION fn_enroll_into_group_courses(integer) FROM su_app;
     END IF;
 END
 $$;

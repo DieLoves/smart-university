@@ -337,3 +337,110 @@ describe("grades, attendance, gpa, notifications", () => {
     });
   });
 });
+
+// ---------------------------------------------------------------- final review fix wave (B)
+/** Runs a statement that must fail, inside a savepoint so the transaction goes on. */
+async function refused(c: PoolClient, re: RegExp, sql: string, params: unknown[]) {
+  await c.query("SAVEPOINT r");
+  await expect(c.query(sql, params)).rejects.toThrow(re);
+  await c.query("ROLLBACK TO r");
+}
+
+const noActor = (c: PoolClient) => c.query("SELECT set_config('app.user_id', '', true)");
+
+describe("deleting grades and attendance (final review I2)", () => {
+  test("student actor and no actor cannot delete grades; course teacher and admin can", async () => {
+    await withTx(appPool, async (c) => {
+      const w = await makeWorld(c);
+      await asActor(c, w.teacher.userId);
+      const g1 = await addGrade(c, w, { createdBy: w.teacher.userId });
+      const g2 = await addGrade(c, w, { createdBy: w.teacher.userId, value: 4 });
+      const del = "DELETE FROM grades WHERE id = $1";
+
+      await asActor(c, w.students[0].userId);
+      await refused(c, /SU_NOT_COURSE_TEACHER/, del, [g1]);
+      await asActor(c, w.otherTeacher.userId);
+      await refused(c, /SU_NOT_COURSE_TEACHER/, del, [g1]);
+      await noActor(c);
+      await refused(c, /SU_NO_ACTOR/, del, [g1]);
+
+      await asActor(c, w.teacher.userId);
+      expect((await c.query(del, [g1])).rowCount).toBe(1);
+      await asActor(c, w.adminUserId);
+      expect((await c.query(del, [g2])).rowCount).toBe(1);
+    });
+  });
+
+  test("student actor and no actor cannot delete attendance; course teacher and admin can", async () => {
+    await withTx(appPool, async (c) => {
+      const w = await makeWorld(c);
+      const lesson = await addLesson(c, w);
+      await asActor(c, w.teacher.userId);
+      const { rows } = await c.query<{ id: number }>(
+        `INSERT INTO attendance (lesson_id, student_id, status)
+         VALUES ($1, $2, 'absent'), ($1, $3, 'absent') RETURNING id`,
+        [lesson, w.students[0].id, w.students[1].id],
+      );
+      const del = "DELETE FROM attendance WHERE id = $1";
+
+      await asActor(c, w.students[0].userId);
+      await refused(c, /SU_NOT_COURSE_TEACHER/, del, [rows[0].id]);
+      await noActor(c);
+      await refused(c, /SU_NO_ACTOR/, del, [rows[0].id]);
+
+      await asActor(c, w.teacher.userId);
+      expect((await c.query(del, [rows[0].id])).rowCount).toBe(1);
+      await asActor(c, w.adminUserId);
+      expect((await c.query(del, [rows[1].id])).rowCount).toBe(1);
+    });
+  });
+
+  test("deleting a lesson cascades to its attendance for an admin, not for a student", async () => {
+    await withTx(appPool, async (c) => {
+      const w = await makeWorld(c);
+      const lesson = await addLesson(c, w);
+      await asActor(c, w.teacher.userId);
+      await c.query(`INSERT INTO attendance (lesson_id, student_id, status) VALUES ($1, $2, 'absent')`, [
+        lesson,
+        w.students[0].id,
+      ]);
+      await asActor(c, w.students[0].userId);
+      await refused(c, /SU_NOT_COURSE_TEACHER/, "DELETE FROM schedule WHERE id = $1", [lesson]);
+      await asActor(c, w.adminUserId);
+      await c.query("DELETE FROM schedule WHERE id = $1", [lesson]);
+      const { rows } = await c.query("SELECT 1 FROM attendance WHERE lesson_id = $1", [lesson]);
+      expect(rows).toEqual([]);
+    });
+  });
+});
+
+describe("teacher permissions need the teacher role (final review X3)", () => {
+  test("a teacher demoted to student can no longer grade or mark attendance", async () => {
+    await withTx(appPool, async (c) => {
+      const w = await makeWorld(c);
+      const lesson = await addLesson(c, w);
+      await asActor(c, w.adminUserId);
+      await c.query(`UPDATE users SET role_id = (SELECT id FROM roles WHERE code = 'student') WHERE id = $1`, [
+        w.teacher.userId,
+      ]);
+      const { rows } = await c.query(`SELECT fn_teacher_can_grade($1, $2) AS can`, [
+        w.teacher.userId,
+        w.course.id,
+      ]);
+      expect(rows[0].can).toBe(false);
+      await asActor(c, w.teacher.userId);
+      await refused(
+        c,
+        /SU_NOT_COURSE_TEACHER/,
+        `INSERT INTO grades (course_id, student_id, kind, value, created_by) VALUES ($1, $2, 'current', 5, $3)`,
+        [w.course.id, w.students[0].id, w.teacher.userId],
+      );
+      await refused(
+        c,
+        /SU_NOT_COURSE_TEACHER/,
+        `INSERT INTO attendance (lesson_id, student_id, status) VALUES ($1, $2, 'present')`,
+        [lesson, w.students[0].id],
+      );
+    });
+  });
+});

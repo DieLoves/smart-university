@@ -695,3 +695,51 @@ describe("tests and exams engine", () => {
     });
   });
 });
+
+// ---------------------------------------------------------------- final review fix wave (C, X5)
+/**
+ * The deadline passes while the transaction is open: now() is still the transaction start
+ * (before the deadline), only the wall clock is past it.
+ */
+async function deadlinePassesNow(c: PoolClient, resultId: number) {
+  await ownerRole(c);
+  await c.query("UPDATE exam_results SET deadline_at = clock_timestamp() WHERE id = $1", [resultId]);
+  await c.query("SELECT pg_sleep(0.02)");
+  const { rows } = await c.query(
+    "SELECT now() < deadline_at AS tx_started_before FROM exam_results WHERE id = $1",
+    [resultId],
+  );
+  expect(rows[0].tx_started_before).toBe(true);
+  await appRole(c);
+}
+
+describe("deadline uses the wall clock (final review X5)", () => {
+  test("an answer written after the deadline is rejected even if the transaction began before it", async () => {
+    await appTx(async (c, w) => {
+      const {
+        exam,
+        qs: [q],
+      } = await ready(c, w, { kind: "test" });
+      const s = w.students[0];
+      const id = await start(c, s.userId, exam);
+      await deadlinePassesNow(c, id);
+      await asActor(c, s.userId);
+      await rejects(c, () => choose(c, id, q, q.correct), /SU_EXAM_CLOSED/);
+    });
+  });
+
+  test("finishing after the deadline in such a transaction records 'expired'", async () => {
+    await appTx(async (c, w) => {
+      const {
+        exam,
+        qs: [q],
+      } = await ready(c, w, { kind: "test" });
+      const s = w.students[0];
+      const id = await start(c, s.userId, exam);
+      await choose(c, id, q, q.correct);
+      await deadlinePassesNow(c, id);
+      await finish(c, s.userId, id);
+      expect(await result(c, id)).toMatchObject({ status: "expired", score: 100, finished_at_deadline: true });
+    });
+  });
+});

@@ -202,3 +202,153 @@ describe("sp_transfer_student", () => {
       expect(await enrollmentStatuses(c, s)).toEqual(before);
     }));
 });
+
+// ---------------------------------------------------------------- final review fix wave (A)
+/** A course of `groupId` in a period of its own (owner-only insert; triggers auto-enroll). */
+async function courseIn(c: PoolClient, w: World, groupId: number, period: "past" | "current" | "future") {
+  await c.query("RESET ROLE");
+  const tag = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+  const sub = await c.query<{ id: number }>(
+    `INSERT INTO subjects (name, code, credits, hours) VALUES ($1, $1, 3, 36) RETURNING id`,
+    [`FW-${period}-${tag}`],
+  );
+  let periodId = w.period.id;
+  if (period !== "current") {
+    const year = period === "past" ? 1995 : 2090;
+    const p = await c.query<{ id: number }>(
+      `INSERT INTO academic_periods (year_start, term, starts_on, ends_on)
+       VALUES ($1, 'fall', make_date($1, 9, 1), make_date($1, 12, 31))
+       ON CONFLICT (year_start, term) DO UPDATE SET ends_on = EXCLUDED.ends_on
+       RETURNING id`,
+      [year],
+    );
+    periodId = p.rows[0].id;
+  }
+  const { rows } = await c.query<{ id: number }>(
+    `INSERT INTO teacher_subjects (teacher_id, subject_id, group_id, period_id, hours)
+     VALUES ($1, $2, $3, $4, 36) RETURNING id`,
+    [w.teacher.id, sub.rows[0].id, groupId, periodId],
+  );
+  await c.query("SET LOCAL ROLE su_app");
+  return rows[0].id;
+}
+
+async function statusOf(c: PoolClient, studentId: number, courseId: number) {
+  const { rows } = await c.query<{ status: string }>(
+    "SELECT status FROM enrollments WHERE student_id = $1 AND course_id = $2",
+    [studentId, courseId],
+  );
+  return rows[0]?.status ?? null;
+}
+
+describe("enrollment follows restore, transfer and status (final review A)", () => {
+  test("a course created while the student was archived is enrolled after restore", () =>
+    appTx(async (c, w) => {
+      const s = w.students[0].id;
+      await asActor(c, w.adminUserId);
+      await call(c, "CALL sp_archive_student($1)", [s]);
+      const current = await courseIn(c, w, w.group.id, "current");
+      const future = await courseIn(c, w, w.group.id, "future");
+      const past = await courseIn(c, w, w.group.id, "past");
+      expect(await statusOf(c, s, current)).toBeNull();
+      await asActor(c, w.adminUserId);
+      await call(c, "CALL sp_restore_student($1)", [s]);
+      expect(await statusOf(c, s, w.course.id)).toBe("active");
+      expect(await statusOf(c, s, current)).toBe("active");
+      expect(await statusOf(c, s, future)).toBe("active");
+      // A past period is history: restore does not enrol into it.
+      expect(await statusOf(c, s, past)).toBeNull();
+    }));
+
+  test("restore leaves a past-period enrollment as it was", () =>
+    appTx(async (c, w) => {
+      const s = w.students[0].id;
+      const past = await courseIn(c, w, w.group.id, "past");
+      await c.query("RESET ROLE");
+      await c.query("UPDATE enrollments SET status = 'dropped' WHERE student_id = $1 AND course_id = $2", [s, past]);
+      await c.query("SET LOCAL ROLE su_app");
+      await asActor(c, w.adminUserId);
+      await call(c, "CALL sp_archive_student($1)", [s]);
+      await call(c, "CALL sp_restore_student($1)", [s]);
+      expect(await statusOf(c, s, past)).toBe("dropped");
+    }));
+
+  test("transfer drops current and future courses of the old group, keeps past ones", () =>
+    appTx(async (c, w) => {
+      const s = w.students[0].id;
+      const future = await courseIn(c, w, w.group.id, "future");
+      const past = await courseIn(c, w, w.group.id, "past");
+      const newFuture = await courseIn(c, w, w.otherGroup.id, "future");
+      await asActor(c, w.adminUserId);
+      await call(c, "CALL sp_transfer_student($1, $2)", [s, w.otherGroup.id]);
+      expect(await statusOf(c, s, w.course.id)).toBe("dropped");
+      expect(await statusOf(c, s, future)).toBe("dropped");
+      expect(await statusOf(c, s, past)).toBe("active");
+      expect(await statusOf(c, s, newFuture)).toBe("active");
+    }));
+
+  test("transfer back re-activates the dropped courses of the group", () =>
+    appTx(async (c, w) => {
+      const s = w.students[0].id;
+      await otherGroupCourse(c, w);
+      await asActor(c, w.adminUserId);
+      await call(c, "CALL sp_transfer_student($1, $2)", [s, w.otherGroup.id]);
+      expect(await statusOf(c, s, w.course.id)).toBe("dropped");
+      await call(c, "CALL sp_transfer_student($1, $2)", [s, w.group.id]);
+      expect(await statusOf(c, s, w.course.id)).toBe("active");
+    }));
+
+  test("grading an archived student is rejected", () =>
+    appTx(async (c, w) => {
+      const s = w.students[0].id;
+      await asActor(c, w.adminUserId);
+      await call(c, "CALL sp_archive_student($1)", [s]);
+      await asActor(c, w.teacher.userId);
+      await expect(
+        call(c, "INSERT INTO grades (student_id, course_id, kind, value, created_by) VALUES ($1, $2, 'current', 5, $3)", [
+          s,
+          w.course.id,
+          w.teacher.userId,
+        ]),
+      ).rejects.toThrow(/SU_NOT_ENROLLED/);
+    }));
+
+  test("academic_leave → studying enrols into the group's current courses", () =>
+    appTx(async (c, w) => {
+      const s = w.students[0].id;
+      await asActor(c, w.adminUserId);
+      await call(c, "UPDATE students SET status = 'academic_leave' WHERE id = $1", [s]);
+      expect(await statusOf(c, s, w.course.id)).toBe("dropped");
+      const during = await courseIn(c, w, w.group.id, "current");
+      expect(await statusOf(c, s, during)).toBeNull();
+      await asActor(c, w.adminUserId);
+      await call(c, "UPDATE students SET status = 'studying' WHERE id = $1", [s]);
+      expect(await statusOf(c, s, w.course.id)).toBe("active");
+      expect(await statusOf(c, s, during)).toBe("active");
+    }));
+
+  test("studying → expelled drops current and future enrollments, past ones stay", () =>
+    appTx(async (c, w) => {
+      const s = w.students[0].id;
+      const future = await courseIn(c, w, w.group.id, "future");
+      const past = await courseIn(c, w, w.group.id, "past");
+      await asActor(c, w.adminUserId);
+      await call(c, "UPDATE students SET status = 'expelled' WHERE id = $1", [s]);
+      expect(await statusOf(c, s, w.course.id)).toBe("dropped");
+      expect(await statusOf(c, s, future)).toBe("dropped");
+      expect(await statusOf(c, s, past)).toBe("active");
+      // the other students of the group are untouched
+      expect(await statusOf(c, w.students[1].id, w.course.id)).toBe("active");
+    }));
+
+  test("a status update that keeps 'studying' changes no enrollment", () =>
+    appTx(async (c, w) => {
+      const s = w.students[0].id;
+      await c.query("RESET ROLE");
+      await c.query("UPDATE enrollments SET status = 'dropped' WHERE student_id = $1", [s]);
+      await c.query("SET LOCAL ROLE su_app");
+      await asActor(c, w.adminUserId);
+      await call(c, "UPDATE students SET status = 'studying' WHERE id = $1", [s]);
+      expect(await statusOf(c, s, w.course.id)).toBe("dropped");
+    }));
+});

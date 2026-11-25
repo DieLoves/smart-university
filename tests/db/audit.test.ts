@@ -24,10 +24,11 @@ describe("actor, audit, history, auto-enrollment", () => {
   test("audit records db_user", async () => {
     await withTx(appPool, async (c) => {
       const w = await makeWorld(c);
+      // The factory creates accounts as an administrator (users guard), the student card without one.
       const { rows } = await c.query(
         `SELECT db_user, actor_user_id FROM audit_logs
-          WHERE table_name = 'users' AND operation = 'INSERT' AND record_id = $1`,
-        [w.adminUserId],
+          WHERE table_name = 'students' AND operation = 'INSERT' AND record_id = $1`,
+        [w.students[0].id],
       );
       expect(rows).toHaveLength(1);
       expect(rows[0].db_user).toBe("su_app");

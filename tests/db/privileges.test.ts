@@ -1,7 +1,7 @@
 import { Pool, type PoolClient } from "pg";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { appPool, asActor, loginPool, ownerPool, withTx } from "./client";
-import { makeWorld, type World } from "./factory";
+import { makeWorld, removeWorlds, type World } from "./factory";
 
 // Real separate logins, not SET ROLE: under SET ROLE session_user stays su_owner, which
 // fn_current_actor() trusts, so a spoofing test would prove nothing. Other connections cannot
@@ -51,66 +51,9 @@ async function addGrade(c: PoolClient, w: World, createdBy: number) {
   return rows[0].id;
 }
 
-/** Removes everything the worlds left behind (owner, triggers off: no guards, no audit). */
+/** Removes everything the worlds left behind. */
 async function cleanup(worlds: World[]) {
-  await committed(ownerPool, async (c) => {
-    await c.query("SET LOCAL session_replication_role = replica");
-    const courses = worlds.map((w) => w.course.id);
-    const students = worlds.flatMap((w) => w.students.map((s) => s.id));
-    const teachers = worlds.flatMap((w) => [w.teacher.id, w.otherTeacher.id]);
-    const users = worlds.flatMap((w) => [
-      w.adminUserId,
-      w.teacher.userId,
-      w.otherTeacher.userId,
-      ...w.students.map((s) => s.userId),
-    ]);
-    const groups = worlds.flatMap((w) => [w.group.id, w.otherGroup.id]);
-    const ids = async (sql: string, params: unknown[]) =>
-      (await c.query<{ id: number }>(sql, params)).rows.map((r) => r.id);
-
-    const lessons = await ids("SELECT id FROM schedule WHERE course_id = ANY($1)", [courses]);
-    const grades = await ids("SELECT id FROM grades WHERE course_id = ANY($1)", [courses]);
-    const enrollments = await ids(
-      "SELECT id FROM enrollments WHERE course_id = ANY($1) OR student_id = ANY($2)",
-      [courses, students],
-    );
-    const { rows: tree } = await c.query<{ specialties: number[]; faculties: number[] }>(
-      `SELECT array_agg(DISTINCT sp.id) AS specialties, array_agg(DISTINCT sp.faculty_id) AS faculties
-         FROM groups g JOIN specialties sp ON sp.id = g.specialty_id
-        WHERE g.id = ANY($1)`,
-      [groups],
-    );
-
-    await c.query(
-      `DELETE FROM audit_logs a
-        USING (VALUES ('users', $1::int[]), ('students', $2::int[]), ('teachers', $3::int[]),
-                      ('teacher_subjects', $4::int[]), ('enrollments', $5::int[]),
-                      ('schedule', $6::int[]), ('grades', $7::int[])) v(t, ids)
-        WHERE a.table_name = v.t AND a.record_id = ANY(v.ids)`,
-      [users, students, teachers, courses, enrollments, lessons, grades],
-    );
-    await c.query("DELETE FROM attendance WHERE lesson_id = ANY($1)", [lessons]);
-    await c.query("DELETE FROM grade_history WHERE course_id = ANY($1)", [courses]);
-    await c.query("DELETE FROM grades WHERE id = ANY($1)", [grades]);
-    await c.query("DELETE FROM schedule WHERE id = ANY($1)", [lessons]);
-    await c.query("DELETE FROM enrollments WHERE id = ANY($1)", [enrollments]);
-    await c.query("DELETE FROM teacher_subjects WHERE id = ANY($1)", [courses]);
-    await c.query("DELETE FROM student_status_history WHERE student_id = ANY($1)", [students]);
-    await c.query(
-      "DELETE FROM notifications WHERE recipient_user_id = ANY($1) OR sender_user_id = ANY($1)",
-      [users],
-    );
-    await c.query("DELETE FROM students WHERE id = ANY($1)", [students]);
-    await c.query("DELETE FROM teachers WHERE id = ANY($1)", [teachers]);
-    await c.query("DELETE FROM groups WHERE id = ANY($1)", [groups]);
-    await c.query("DELETE FROM specialties WHERE id = ANY($1)", [tree[0].specialties]);
-    await c.query("DELETE FROM faculties WHERE id = ANY($1)", [tree[0].faculties]);
-    await c.query("DELETE FROM subjects WHERE id = ANY($1)", [worlds.map((w) => w.subject.id)]);
-    await c.query("DELETE FROM classrooms WHERE id = ANY($1)", [
-      worlds.flatMap((w) => [w.classroom.id, w.otherClassroom.id]),
-    ]);
-    await c.query("DELETE FROM users WHERE id = ANY($1)", [users]);
-  });
+  await committed(ownerPool, (c) => removeWorlds(c, worlds));
 }
 
 beforeAll(async () => {
@@ -324,7 +267,7 @@ describe("routine EXECUTE privileges", () => {
         WHERE p.pronamespace = 'public'::regnamespace
           AND NOT has_function_privilege('su_app', p.oid, 'EXECUTE')`,
     );
-    expect(rows.map((r) => r.routine)).toEqual(["fn_finalize_attempt"]);
+    expect(rows.map((r) => r.routine).sort()).toEqual(["fn_enroll_into_group_courses", "fn_finalize_attempt"]);
   });
 });
 
@@ -511,10 +454,19 @@ describe("fix round 1: grade rules (F5)", () => {
     }
   });
 
+  test("exam-linked grade: su_app without an actor is refused (final review)", () =>
+    withTx(appPool, async (c) => {
+      await failsWith(c, /SU_NO_ACTOR/, () =>
+        c.query("UPDATE grades SET comment = 'без актора' WHERE id = $1", [examGradeId]),
+      );
+    }));
+
   test("fn_close_expired_attempts under a foreign actor still writes the final grade (R1)", async () => {
     for (const pick of [
       (w: World) => w.otherTeacher.userId,
       (w: World) => w.students[1].userId,
+      // no actor at all: the sweep is open to any reader (final review: exam grades need an actor)
+      () => null,
     ]) {
       await withTx(ownerPool, async (c) => {
         const w = await makeWorld(c);
@@ -543,7 +495,7 @@ describe("fix round 1: grade rules (F5)", () => {
           [e.rows[0].id, w.students[0].id],
         );
         await c.query("SET LOCAL ROLE su_app");
-        await asActor(c, pick(w));
+        await c.query("SELECT set_config('app.user_id', $1, true)", [String(pick(w) ?? "")]);
         const r = await c.query("SELECT fn_close_expired_attempts() AS n");
         expect(r.rows[0].n).toBe(1);
         const g = await c.query(

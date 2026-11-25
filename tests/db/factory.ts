@@ -18,6 +18,26 @@ export type World = {
 
 let seq = 0;
 
+/** Committed administrator created by tests/db/setup.ts (globalSetup). */
+export const FACTORY_ADMIN_EMAIL = "factory-admin@factory.test";
+
+/**
+ * Runs fn acting as the factory administrator and then restores the caller's actor. Under su_app
+ * only an administrator may create accounts (users guard, 0009); the owner is not checked.
+ */
+async function asFactoryAdmin<T>(c: PoolClient, fn: () => Promise<T>): Promise<T> {
+  const { rows } = await c.query<{ prev: string | null }>(
+    "SELECT current_setting('app.user_id', true) AS prev",
+  );
+  await c.query(
+    "SELECT set_config('app.user_id', (SELECT id FROM users WHERE email = $1)::text, true)",
+    [FACTORY_ADMIN_EMAIL],
+  );
+  const out = await fn();
+  await c.query("SELECT set_config('app.user_id', $1, true)", [rows[0].prev ?? ""]);
+  return out;
+}
+
 async function one<T = { id: number }>(c: PoolClient, sql: string, params: unknown[] = []) {
   const { rows } = await c.query(sql, params);
   if (rows.length !== 1) throw new Error(`factory: expected one row from: ${sql}`);
@@ -25,12 +45,14 @@ async function one<T = { id: number }>(c: PoolClient, sql: string, params: unkno
 }
 
 async function makeUser(c: PoolClient, tag: string, role: string, name: string) {
-  const u = await one(
-    c,
-    `INSERT INTO users (email, password_hash, role_id, status, display_name)
-     VALUES ($1, 'factory-no-login', (SELECT id FROM roles WHERE code = $2), 'active', $3)
-     RETURNING id`,
-    [`${name}.${tag}@factory.test`.toLowerCase(), role, name],
+  const u = await asFactoryAdmin(c, () =>
+    one(
+      c,
+      `INSERT INTO users (email, password_hash, role_id, status, display_name)
+       VALUES ($1, 'factory-no-login', (SELECT id FROM roles WHERE code = $2), 'active', $3)
+       RETURNING id`,
+      [`${name}.${tag}@factory.test`.toLowerCase(), role, name],
+    ),
   );
   return u.id;
 }
@@ -61,7 +83,8 @@ async function currentPeriod(c: PoolClient) {
 
 /**
  * Builds a small consistent university inside the caller's transaction.
- * Plain owner SQL without an actor; every name is unique per call.
+ * Plain SQL without an actor (accounts are created as the factory administrator); every name is
+ * unique per call.
  */
 export async function makeWorld(c: PoolClient): Promise<World> {
   const tag = `${Date.now().toString(36)}${(seq++).toString(36)}`;
@@ -161,4 +184,74 @@ export async function makeWorld(c: PoolClient): Promise<World> {
     classroom: { id: classroom.id },
     otherClassroom: { id: otherClassroom.id },
   };
+}
+
+/**
+ * Removes everything committed worlds left behind (owner connection; triggers off: no guards,
+ * no audit). For tests that must commit fixtures so that other logins can see them.
+ */
+export async function removeWorlds(c: PoolClient, worlds: World[]): Promise<void> {
+  await c.query("SET LOCAL session_replication_role = replica");
+  const courses = worlds.map((w) => w.course.id);
+  const students = worlds.flatMap((w) => w.students.map((s) => s.id));
+  const teachers = worlds.flatMap((w) => [w.teacher.id, w.otherTeacher.id]);
+  const users = worlds.flatMap((w) => [
+    w.adminUserId,
+    w.teacher.userId,
+    w.otherTeacher.userId,
+    ...w.students.map((s) => s.userId),
+  ]);
+  const groups = worlds.flatMap((w) => [w.group.id, w.otherGroup.id]);
+  const ids = async (sql: string, params: unknown[]) =>
+    (await c.query<{ id: number }>(sql, params)).rows.map((r) => r.id);
+
+  const lessons = await ids("SELECT id FROM schedule WHERE course_id = ANY($1)", [courses]);
+  const grades = await ids("SELECT id FROM grades WHERE course_id = ANY($1)", [courses]);
+  const enrollments = await ids(
+    "SELECT id FROM enrollments WHERE course_id = ANY($1) OR student_id = ANY($2)",
+    [courses, students],
+  );
+  const { rows: tree } = await c.query<{ specialties: number[]; faculties: number[] }>(
+    `SELECT array_agg(DISTINCT sp.id) AS specialties, array_agg(DISTINCT sp.faculty_id) AS faculties
+       FROM groups g JOIN specialties sp ON sp.id = g.specialty_id
+      WHERE g.id = ANY($1)`,
+    [groups],
+  );
+
+  await c.query(
+    `DELETE FROM audit_logs a
+      USING (VALUES ('users', $1::int[]), ('students', $2::int[]), ('teachers', $3::int[]),
+                    ('teacher_subjects', $4::int[]), ('enrollments', $5::int[]),
+                    ('schedule', $6::int[]), ('grades', $7::int[])) v(t, ids)
+      WHERE a.table_name = v.t AND a.record_id = ANY(v.ids)`,
+    [users, students, teachers, courses, enrollments, lessons, grades],
+  );
+  await c.query("DELETE FROM attendance WHERE lesson_id = ANY($1)", [lessons]);
+  await c.query("DELETE FROM grade_history WHERE course_id = ANY($1)", [courses]);
+  await c.query("DELETE FROM grades WHERE id = ANY($1)", [grades]);
+  await c.query("DELETE FROM schedule WHERE id = ANY($1)", [lessons]);
+  await c.query("DELETE FROM enrollments WHERE id = ANY($1)", [enrollments]);
+  await c.query("DELETE FROM teacher_subjects WHERE id = ANY($1)", [courses]);
+  // makeWorld may have created the current period; a committed one would clash with the demo
+  // seed's period in seed.test.ts when that file runs later.
+  await c.query(
+    `DELETE FROM academic_periods p
+      WHERE p.id = ANY($1) AND NOT EXISTS (SELECT 1 FROM teacher_subjects ts WHERE ts.period_id = p.id)`,
+    [worlds.map((w) => w.period.id)],
+  );
+  await c.query("DELETE FROM student_status_history WHERE student_id = ANY($1)", [students]);
+  await c.query(
+    "DELETE FROM notifications WHERE recipient_user_id = ANY($1) OR sender_user_id = ANY($1)",
+    [users],
+  );
+  await c.query("DELETE FROM students WHERE id = ANY($1)", [students]);
+  await c.query("DELETE FROM teachers WHERE id = ANY($1)", [teachers]);
+  await c.query("DELETE FROM groups WHERE id = ANY($1)", [groups]);
+  await c.query("DELETE FROM specialties WHERE id = ANY($1)", [tree[0].specialties]);
+  await c.query("DELETE FROM faculties WHERE id = ANY($1)", [tree[0].faculties]);
+  await c.query("DELETE FROM subjects WHERE id = ANY($1)", [worlds.map((w) => w.subject.id)]);
+  await c.query("DELETE FROM classrooms WHERE id = ANY($1)", [
+    worlds.flatMap((w) => [w.classroom.id, w.otherClassroom.id]),
+  ]);
+  await c.query("DELETE FROM users WHERE id = ANY($1)", [users]);
 }
