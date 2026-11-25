@@ -6,7 +6,7 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client, escapeIdentifier } from "pg";
-import { applyAdminScripts, loadDotEnv } from "./db-admin";
+import { applyAdminScripts, assertOwnerUrl, loadDotEnv } from "./db-admin";
 import { assertResettable, prismaMigrateReset } from "./prisma-reset";
 
 function testMigrateUrl(): string {
@@ -18,6 +18,7 @@ function testMigrateUrl(): string {
     throw new Error(`db-test-reset: refusing to reset "${db}" (name must end with _test)`);
   }
   assertResettable(url);
+  assertOwnerUrl(url, "TEST_MIGRATE_DATABASE_URL");
   return url;
 }
 

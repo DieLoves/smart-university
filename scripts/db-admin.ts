@@ -61,6 +61,42 @@ export function assertDistinctTeacherPasswords(
   }
 }
 
+/**
+ * The SQL rules exempt exactly the owner role su_owner (triggers WHEN current_user <> 'su_owner',
+ * SECURITY DEFINER functions run as their owner). Migrations, db/admin scripts and the seed must
+ * therefore connect as su_owner: run as another superuser (e.g. postgres on a native install) they
+ * create objects owned by that role and the seed then fails on SU_FORBIDDEN / SU_NOT_COURSE_TEACHER.
+ */
+export const OWNER_ROLE = "su_owner";
+
+export function assertOwnerUrl(url: string, varName = "MIGRATE_DATABASE_URL"): void {
+  let user = "";
+  try {
+    user = decodeURIComponent(new URL(url).username);
+  } catch {
+    throw new Error(`${varName} не разбирается как адрес базы`);
+  }
+  if (user !== OWNER_ROLE) {
+    throw new Error(
+      `${varName} должен подключаться как ${OWNER_ROLE}, а не «${user || "(не указан)"}». ` +
+        `Верните пользователя и пароль из .env.example (менять нужно только порт) и выполните bun run db:reset`,
+    );
+  }
+}
+
+/** Objects created by another role (e.g. migrations once run as postgres) break the owner exemptions. */
+export async function assertSchemaOwnedByOwner(client: Client): Promise<void> {
+  const { rows } = await client.query<{ owner: string }>(
+    "SELECT pg_get_userbyid(proowner) AS owner FROM pg_proc WHERE proname = 'sp_finish_attempt'",
+  );
+  if (rows.length > 0 && rows[0].owner !== OWNER_ROLE) {
+    throw new Error(
+      `таблицы и функции базы созданы пользователем «${rows[0].owner}», а не ${OWNER_ROLE} ` +
+        `(миграции запускались не под тем пользователем). Пересоздайте базу: bun run db:reset`,
+    );
+  }
+}
+
 export async function applyAdminScripts(connectionString: string): Promise<string[]> {
   assertDistinctTeacherPasswords();
   const files = readdirSync(adminDir)
@@ -96,6 +132,9 @@ async function main() {
     : "MIGRATE_DATABASE_URL";
   const url = process.env[varName];
   if (!url) throw new Error(`db-admin: ${varName} is not set`);
+  assertOwnerUrl(url, varName);
+  // `db:migrate` runs this first with --check-owner, before prisma migrate deploy.
+  if (process.argv.includes("--check-owner")) return;
   const files = await applyAdminScripts(url);
   const db = new URL(url).pathname.slice(1);
   console.log(`db-admin: applied ${files.join(", ")} to "${db}"`);

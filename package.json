@@ -11,7 +11,7 @@
     "test": "vitest run",
     "e2e": "playwright test",
     "db:up": "docker compose up -d",
-    "db:migrate": "prisma migrate deploy && bun scripts/db-admin.ts",
+    "db:migrate": "bun scripts/db-admin.ts --check-owner && prisma migrate deploy && bun scripts/db-admin.ts",
     "db:admin": "bun scripts/db-admin.ts",
     "db:bootstrap": "bun scripts/db-bootstrap.ts",
     "db:seed": "bun prisma/seed.ts",

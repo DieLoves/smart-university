@@ -12,7 +12,7 @@
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadDotEnv } from "./db-admin";
+import { assertOwnerUrl, loadDotEnv } from "./db-admin";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -84,6 +84,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     loadDotEnv();
     const url = process.env.MIGRATE_DATABASE_URL;
     if (!url) throw new Error("prisma-reset: MIGRATE_DATABASE_URL is not set");
+    assertOwnerUrl(url);
     prismaMigrateReset(url);
   } catch (e) {
     console.error((e as Error).message);

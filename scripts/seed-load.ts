@@ -16,7 +16,7 @@ import {
   lessonsOfSlot, planWeekly, qualityOf, rnd, type Db,
 } from "../prisma/seed";
 import { PERIOD } from "../src/server/seed-data";
-import { loadDotEnv } from "./db-admin";
+import { assertOwnerUrl, loadDotEnv } from "./db-admin";
 import { assertResettable } from "./prisma-reset";
 
 export const LOAD_GROUP_PREFIX = "LD-";
@@ -140,6 +140,7 @@ async function main(): Promise<void> {
   const url = process.env.MIGRATE_DATABASE_URL;
   if (!url) throw new Error("seed-load: MIGRATE_DATABASE_URL не задан");
   assertLoadTarget(url);
+  assertOwnerUrl(url);
   const client = new Client({ connectionString: url });
   await client.connect();
   const started = Date.now();

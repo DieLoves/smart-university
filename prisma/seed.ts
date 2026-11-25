@@ -14,7 +14,7 @@ import { fakerRU as faker } from "@faker-js/faker";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client, type PoolClient } from "pg";
-import { loadDotEnv } from "../scripts/db-admin";
+import { assertOwnerUrl, assertSchemaOwnedByOwner, loadDotEnv } from "../scripts/db-admin";
 import { assertResettable } from "../scripts/prisma-reset";
 import {
   CLASSROOMS,
@@ -469,8 +469,13 @@ async function main(): Promise<void> {
   const url = process.env.MIGRATE_DATABASE_URL;
   if (!url) throw new Error("seed: MIGRATE_DATABASE_URL не задан");
   assertResettable(url); // only the two local project databases
+  assertOwnerUrl(url);
   const client = new Client({ connectionString: url });
   await client.connect();
+  await assertSchemaOwnedByOwner(client).catch(async (e) => {
+    await client.end();
+    throw e;
+  });
   const started = Date.now();
   try {
     await client.query("BEGIN");
