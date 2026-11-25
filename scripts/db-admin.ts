@@ -38,7 +38,29 @@ export function substituteVariables(
   return out;
 }
 
+/** Personal teacher logins t_*: SU_T_<LOGIN>_PASSWORD. */
+const TEACHER_PASSWORD = /^SU_T_[A-Z0-9_]+_PASSWORD$/;
+
+/**
+ * A shared password would let one teacher login connect as another (03_teacher_logins.sql), so
+ * every set SU_T_*_PASSWORD must be different.
+ */
+export function assertDistinctTeacherPasswords(env: NodeJS.ProcessEnv = process.env): void {
+  const byValue = new Map<string, string[]>();
+  for (const [name, value] of Object.entries(env)) {
+    if (!TEACHER_PASSWORD.test(name) || !value) continue;
+    byValue.set(value, [...(byValue.get(value) ?? []), name]);
+  }
+  const clash = [...byValue.values()].find((names) => names.length > 1);
+  if (clash) {
+    throw new Error(
+      `db-admin: пароли логинов преподавателей должны различаться: ${clash.sort().join(", ")} совпадают`,
+    );
+  }
+}
+
 export async function applyAdminScripts(connectionString: string): Promise<string[]> {
+  assertDistinctTeacherPasswords();
   const files = readdirSync(adminDir)
     .filter((f) => f.endsWith(".sql"))
     .sort();

@@ -47,6 +47,7 @@ model User {
   notificationsOut     Notification[]         @relation("NotificationSender")
   auditLogs            AuditLog[]
 
+  @@index([roleId], map: "users_role_id_idx")
   @@map("users")
 }
 
@@ -61,6 +62,7 @@ model Session {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@index([userId], map: "sessions_user_id_idx")
   @@map("sessions")
 }
 
@@ -76,6 +78,7 @@ model LoginHistory {
 
   user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
 
+  @@index([userId, createdAt], map: "login_history_user_id_created_at_idx")
   @@map("login_history")
 }
 
@@ -89,6 +92,7 @@ model PasswordReset {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@index([userId], map: "password_resets_user_id_idx")
   @@map("password_resets")
 }
 
@@ -113,6 +117,7 @@ model Specialty {
   groups    Group[]
   curricula Curriculum[]
 
+  @@index([facultyId], map: "specialties_faculty_id_idx")
   @@map("specialties")
 }
 
@@ -126,6 +131,7 @@ model Group {
   students  Student[]
   courses   TeacherSubject[]
 
+  @@index([specialtyId], map: "groups_specialty_id_idx")
   @@map("groups")
 }
 
@@ -155,6 +161,7 @@ model Student {
   gradeHistory  GradeHistory[]
   examResults   ExamResult[]
 
+  @@index([groupId], map: "students_group_id_idx")
   @@map("students")
 }
 
@@ -169,6 +176,8 @@ model StudentStatusHistory {
   student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
   changer User?   @relation(fields: [changedBy], references: [id], onDelete: SetNull)
 
+  @@index([studentId], map: "student_status_history_student_id_idx")
+  @@index([changedBy], map: "student_status_history_changed_by_idx")
   @@map("student_status_history")
 }
 
@@ -241,6 +250,7 @@ model CurriculumSubject {
   subject    Subject    @relation(fields: [subjectId], references: [id])
 
   @@unique([curriculumId, subjectId])
+  @@index([subjectId], map: "curriculum_subjects_subject_id_idx")
   @@map("curriculum_subjects")
 }
 
@@ -264,6 +274,9 @@ model TeacherSubject {
   exams        Exam[]
 
   @@unique([subjectId, groupId, periodId])
+  @@index([teacherId], map: "teacher_subjects_teacher_id_idx")
+  @@index([groupId], map: "teacher_subjects_group_id_idx")
+  @@index([periodId], map: "teacher_subjects_period_id_idx")
   @@map("teacher_subjects")
 }
 
@@ -278,6 +291,7 @@ model Enrollment {
   course  TeacherSubject @relation(fields: [courseId], references: [id])
 
   @@unique([studentId, courseId])
+  @@index([courseId], map: "enrollments_course_id_idx")
   @@map("enrollments")
 }
 
@@ -306,6 +320,9 @@ model Lesson {
   attendance Attendance[]
   grades     Grade[]
 
+  @@index([courseId], map: "schedule_course_id_idx")
+  @@index([startsAt], map: "schedule_starts_at_idx")
+  @@index([classroomId, startsAt], map: "schedule_classroom_id_starts_at_idx")
   @@map("schedule")
 }
 
@@ -320,6 +337,7 @@ model Attendance {
   student Student @relation(fields: [studentId], references: [id])
 
   @@unique([lessonId, studentId])
+  @@index([studentId], map: "attendance_student_id_idx")
   @@map("attendance")
 }
 
@@ -344,6 +362,11 @@ model Grade {
 
   // Не более одной итоговой оценки студента по курсу.
   @@unique([studentId, courseId], map: "grades_final_unique", where: raw("kind = 'final'"))
+  @@index([studentId, courseId], map: "grades_student_id_course_id_idx")
+  @@index([courseId], map: "grades_course_id_idx")
+  @@index([lessonId], map: "grades_lesson_id_idx")
+  @@index([examResultId], map: "grades_exam_result_id_idx")
+  @@index([createdBy], map: "grades_created_by_idx")
   @@map("grades")
 }
 
@@ -365,6 +388,9 @@ model GradeHistory {
   course  TeacherSubject @relation(fields: [courseId], references: [id])
   changer User?          @relation("GradeChangedBy", fields: [changedBy], references: [id], onDelete: SetNull)
 
+  @@index([studentId], map: "grade_history_student_id_idx")
+  @@index([courseId], map: "grade_history_course_id_idx")
+  @@index([changedBy], map: "grade_history_changed_by_idx")
   @@map("grade_history")
 }
 
@@ -390,6 +416,8 @@ model Exam {
   questions Question[]
   results   ExamResult[]
 
+  @@index([courseId], map: "exams_course_id_idx")
+  @@index([createdBy], map: "exams_created_by_idx")
   @@map("exams")
 }
 
@@ -405,6 +433,7 @@ model Question {
   answers       Answer[]
   resultAnswers ExamResultAnswer[]
 
+  @@index([examId], map: "questions_exam_id_idx")
   @@map("questions")
 }
 
@@ -420,6 +449,7 @@ model Answer {
 
   // Target of the composite FK from exam_result_answers: the chosen answer belongs to the question.
   @@unique([id, questionId])
+  @@index([questionId], map: "answers_question_id_idx")
   @@map("answers")
 }
 
@@ -442,6 +472,7 @@ model ExamResult {
   grades  Grade[]
 
   @@unique([examId, studentId, attemptNo])
+  @@index([studentId], map: "exam_results_student_id_idx")
   @@map("exam_results")
 }
 
@@ -456,6 +487,8 @@ model ExamResultAnswer {
   answer   Answer     @relation(fields: [answerId, questionId], references: [id, questionId])
 
   @@unique([resultId, answerId])
+  @@index([questionId], map: "exam_result_answers_question_id_idx")
+  @@index([answerId, questionId], map: "exam_result_answers_answer_id_question_id_idx")
   @@map("exam_result_answers")
 }
 
@@ -474,6 +507,8 @@ model Notification {
   recipient User  @relation("NotificationRecipient", fields: [recipientUserId], references: [id], onDelete: Cascade)
   sender    User? @relation("NotificationSender", fields: [senderUserId], references: [id], onDelete: SetNull)
 
+  @@index([recipientUserId], map: "notifications_recipient_user_id_idx")
+  @@index([senderUserId], map: "notifications_sender_user_id_idx")
   @@map("notifications")
 }
 
@@ -490,6 +525,8 @@ model AuditLog {
 
   actor User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
 
+  @@index([actorUserId], map: "audit_logs_actor_user_id_idx")
+  @@index([createdAt], map: "audit_logs_created_at_idx")
   @@map("audit_logs")
 }
 
