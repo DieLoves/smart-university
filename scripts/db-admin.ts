@@ -45,7 +45,9 @@ const TEACHER_PASSWORD = /^SU_T_[A-Z0-9_]+_PASSWORD$/;
  * A shared password would let one teacher login connect as another (03_teacher_logins.sql), so
  * every set SU_T_*_PASSWORD must be different.
  */
-export function assertDistinctTeacherPasswords(env: NodeJS.ProcessEnv = process.env): void {
+export function assertDistinctTeacherPasswords(
+  env: Record<string, string | undefined> = process.env,
+): void {
   const byValue = new Map<string, string[]>();
   for (const [name, value] of Object.entries(env)) {
     if (!TEACHER_PASSWORD.test(name) || !value) continue;
