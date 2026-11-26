@@ -1,9 +1,18 @@
 import type { Metadata } from "next";
-import { TaskStub } from "@/components/common/task-stub";
+import { RegisterForm } from "./register-form";
 
 export const metadata: Metadata = { title: "Регистрация" };
 
-// Assignment F01 (docs/tasks/F01-register-forgot.md): the user builds this page.
 export default function RegisterPage() {
-  return <TaskStub id="F01" />;
+  return (
+    <>
+      <div className="mb-8">
+        <h1 className="font-display text-[1.75rem] font-semibold tracking-tight">Регистрация</h1>
+        <p className="mt-2 text-muted-foreground">
+          Заполните заявку. Войти можно будет после того, как администратор её подтвердит.
+        </p>
+      </div>
+      <RegisterForm />
+    </>
+  );
 }
