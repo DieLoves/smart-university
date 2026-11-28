@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Onest, Unbounded } from "next/font/google";
+import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
 
 // Onest — the interface; Unbounded — page titles and big numbers only (docs/specs/design-direction.md).
@@ -21,7 +22,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
-      <body className="min-h-full">{children}</body>
+      <body className="min-h-full">
+        {children}
+        {/* Уведомления о результате действий (toast.success в FormDialog / ConfirmAction). Цвета — из
+            токенов темы (см. components/ui/sonner.tsx), поэтому без richColors. */}
+        <Toaster richColors={false} />
+      </body>
     </html>
   );
 }

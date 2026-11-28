@@ -1,23 +1,13 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { z } from "zod";
+import { fieldErrorsOf, rawForm, type FormState } from "@/server/forms";
 import { forgotSchema, loginSchema, registerSchema, resetSchema } from "./schemas";
 import { authenticate, registerUser, requestPasswordReset, resetPassword } from "./service";
 import { dashboardPath, endSession, getRequestMeta, startSession } from "./session";
 
-export type FormState = {
-  ok?: boolean;
-  message?: string;
-  fieldErrors?: Record<string, string[]>;
-};
-
-const fieldErrorsOf = (error: z.ZodError): FormState => ({
-  ok: false,
-  fieldErrors: z.flattenError(error).fieldErrors as Record<string, string[]>,
-});
-
-const raw = (formData: FormData) => Object.fromEntries(formData);
+// The auth forms import FormState from here; it now lives in src/server/forms.ts.
+export type { FormState };
 
 const LOGIN_FAILURES = {
   invalid: "Неверный e-mail или пароль",
@@ -26,7 +16,7 @@ const LOGIN_FAILURES = {
 } as const;
 
 export async function loginAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  const parsed = loginSchema.safeParse(raw(formData));
+  const parsed = loginSchema.safeParse(rawForm(formData));
   if (!parsed.success) return fieldErrorsOf(parsed.error);
 
   const result = await authenticate(parsed.data.email, parsed.data.password, await getRequestMeta());
@@ -39,7 +29,7 @@ export async function loginAction(_prev: FormState, formData: FormData): Promise
 }
 
 export async function registerAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  const parsed = registerSchema.safeParse(raw(formData));
+  const parsed = registerSchema.safeParse(rawForm(formData));
   if (!parsed.success) return fieldErrorsOf(parsed.error);
 
   const result = await registerUser(parsed.data);
@@ -48,7 +38,7 @@ export async function registerAction(_prev: FormState, formData: FormData): Prom
 }
 
 export async function forgotPasswordAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  const parsed = forgotSchema.safeParse(raw(formData));
+  const parsed = forgotSchema.safeParse(rawForm(formData));
   if (!parsed.success) return fieldErrorsOf(parsed.error);
 
   await requestPasswordReset(parsed.data.email);
@@ -57,7 +47,7 @@ export async function forgotPasswordAction(_prev: FormState, formData: FormData)
 }
 
 export async function resetPasswordAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  const parsed = resetSchema.safeParse(raw(formData));
+  const parsed = resetSchema.safeParse(rawForm(formData));
   if (!parsed.success) return fieldErrorsOf(parsed.error);
 
   const token = String(formData.get("token") ?? "");
