@@ -155,20 +155,24 @@ describe("sessions", () => {
 
   it("displayName comes from the linked teacher row", async () => {
     const u = await mkUser({ role: "teacher" });
-    await prisma.teacher.create({
-      data: {
-        userId: u.id,
-        lastName: "Петров",
-        firstName: "Пётр",
-        phone: "+70000000001",
-        email: u.email,
-        department: "Каф",
-        position: "Доцент",
-      },
-    });
+    // Teacher cards are a reference table: administrator only (admin-only guard, 0010).
+    const admin = await factoryAdmin();
+    await withActor(admin, (tx) =>
+      tx.teacher.create({
+        data: {
+          userId: u.id,
+          lastName: "Петров",
+          firstName: "Пётр",
+          phone: "+70000000001",
+          email: u.email,
+          department: "Каф",
+          position: "Доцент",
+        },
+      }),
+    );
     const { token } = await issueSession(u.id);
     expect((await findUserBySessionToken(token))?.displayName).toBe("Петров Пётр");
-    await prisma.teacher.deleteMany({ where: { userId: u.id } });
+    await withActor(admin, (tx) => tx.teacher.deleteMany({ where: { userId: u.id } }));
   });
 
   it("displayName falls back to e-mail without a linked row", async () => {

@@ -352,3 +352,41 @@ describe("enrollment follows restore, transfer and status (final review A)", () 
       expect(await statusOf(c, s, w.course.id)).toBe("dropped");
     }));
 });
+
+// ---------------------------------------------------------------- wave 2 (0010)
+describe("restore follows the student status (0010)", () => {
+  test("restore of a student expelled while archived drops current enrollments", () =>
+    appTx(async (c, w) => {
+      const s = w.students[0].id;
+      const future = await courseIn(c, w, w.group.id, "future");
+      const past = await courseIn(c, w, w.group.id, "past");
+      await asActor(c, w.adminUserId);
+      await call(c, "CALL sp_archive_student($1)", [s]);
+      expect(await statusOf(c, s, w.course.id)).toBe("archived");
+      expect(await statusOf(c, s, past)).toBe("archived");
+
+      await c.query("RESET ROLE");
+      await c.query("UPDATE students SET status = 'expelled' WHERE id = $1", [s]);
+      await c.query("SET LOCAL ROLE su_app");
+      await asActor(c, w.adminUserId);
+      await call(c, "CALL sp_restore_student($1)", [s]);
+
+      expect(await statusOf(c, s, w.course.id)).toBe("dropped");
+      expect(await statusOf(c, s, future)).toBe("dropped");
+      // An ended period is history: the row goes back to what it was before the archive.
+      expect(await statusOf(c, s, past)).toBe("active");
+    }));
+
+  test("restore of a studying student re-activates archived rows", () =>
+    appTx(async (c, w) => {
+      const s = w.students[0].id;
+      const future = await courseIn(c, w, w.group.id, "future");
+      const past = await courseIn(c, w, w.group.id, "past");
+      await asActor(c, w.adminUserId);
+      await call(c, "CALL sp_archive_student($1)", [s]);
+      await call(c, "CALL sp_restore_student($1)", [s]);
+      expect(await statusOf(c, s, w.course.id)).toBe("active");
+      expect(await statusOf(c, s, future)).toBe("active");
+      expect(await statusOf(c, s, past)).toBe("active");
+    }));
+});

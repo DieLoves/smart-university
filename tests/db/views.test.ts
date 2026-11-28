@@ -21,6 +21,29 @@ async function grade(c: PoolClient, w: World, student: number, value: number, ki
   );
 }
 
+/** A course of `w.group` in an ended period (owner insert; the group's students are enrolled). */
+async function pastCourse(c: PoolClient, w: World): Promise<number> {
+  const p = await c.query<{ id: number }>(
+    `INSERT INTO academic_periods (year_start, term, starts_on, ends_on)
+     VALUES (1996, 'fall', DATE '1996-09-01', DATE '1996-12-31')
+     ON CONFLICT (year_start, term) DO UPDATE SET ends_on = EXCLUDED.ends_on
+     RETURNING id`,
+  );
+  const { rows } = await c.query<{ id: number }>(
+    `INSERT INTO teacher_subjects (teacher_id, subject_id, group_id, period_id, hours)
+     VALUES ($1, $2, $3, $4, 36) RETURNING id`,
+    [w.teacher.id, w.subject.id, w.group.id, p.rows[0].id],
+  );
+  return rows[0].id;
+}
+
+async function gradeIn(c: PoolClient, w: World, course: number, student: number, value: number) {
+  await c.query(
+    `INSERT INTO grades (course_id, student_id, kind, value, created_by) VALUES ($1, $2, 'current', $3, $4)`,
+    [course, student, value, w.adminUserId],
+  );
+}
+
 let day = 0;
 async function lesson(c: PoolClient, w: World): Promise<number> {
   day += 1;
@@ -122,6 +145,39 @@ describe("reporting views", () => {
       await c.query("CALL sp_restore_student($1)", [s]);
       await c.query("RESET ROLE");
       expect(await seen()).toEqual({ rating: 1, top: 1, debts: 1 });
+    }));
+
+  test("expelled non-archived student is not in rating", () =>
+    tx(async (c, w) => {
+      const s = w.students[0].id;
+      await grade(c, w, s, 5);
+      await grade(c, w, w.students[1].id, 4);
+      await c.query("UPDATE students SET status = 'expelled' WHERE id = $1", [s]);
+      const rating = (await ids(c, "v_student_rating", w)).map((r) => r.student_id);
+      expect(rating).toEqual([w.students[1].id]);
+      const top = await c.query("SELECT 1 FROM v_top10_students WHERE student_id = $1", [s]);
+      expect(top.rowCount).toBe(0);
+    }));
+
+  test("graduated student has no debts", () =>
+    tx(async (c, w) => {
+      const s = w.students[0].id;
+      // An ended-period course keeps its active enrollment after the status change.
+      const past = await pastCourse(c, w);
+      await gradeIn(c, w, past, s, 2);
+      expect((await ids(c, "v_academic_debts", w)).map((r) => r.student_id)).toEqual([s]);
+      await c.query("UPDATE students SET status = 'graduated' WHERE id = $1", [s]);
+      expect(await ids(c, "v_academic_debts", w)).toEqual([]);
+    }));
+
+  test("academic_leave student keeps debts", () =>
+    tx(async (c, w) => {
+      const s = w.students[0].id;
+      const past = await pastCourse(c, w);
+      await gradeIn(c, w, past, s, 2);
+      await c.query("UPDATE students SET status = 'academic_leave' WHERE id = $1", [s]);
+      const rows = await ids(c, "v_academic_debts", w);
+      expect(rows.map((r) => [r.student_id, r.course_id, r.reason])).toEqual([[s, past, "low_grade"]]);
     }));
 
   test("debts lists low_grade for average below 3", () =>

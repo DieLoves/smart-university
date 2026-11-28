@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { appPool, asActor, ownerPool, withTx } from "./client";
-import { makeWorld } from "./factory";
+import { FACTORY_ADMIN_EMAIL, makeWorld } from "./factory";
 
 describe("actor, audit, history, auto-enrollment", () => {
   test("audit row has actor and no password hash", async () => {
@@ -24,15 +24,18 @@ describe("actor, audit, history, auto-enrollment", () => {
   test("audit records db_user", async () => {
     await withTx(appPool, async (c) => {
       const w = await makeWorld(c);
-      // The factory creates accounts as an administrator (users guard), the student card without one.
+      // The factory writes as its administrator: accounts (users guard) and reference tables,
+      // student cards included (admin-only guard, 0010).
       const { rows } = await c.query(
-        `SELECT db_user, actor_user_id FROM audit_logs
+        `SELECT db_user, actor_user_id,
+                (SELECT id FROM users WHERE email = $2) AS factory_admin
+           FROM audit_logs
           WHERE table_name = 'students' AND operation = 'INSERT' AND record_id = $1`,
-        [w.students[0].id],
+        [w.students[0].id, FACTORY_ADMIN_EMAIL],
       );
       expect(rows).toHaveLength(1);
       expect(rows[0].db_user).toBe("su_app");
-      expect(rows[0].actor_user_id).toBeNull();
+      expect(rows[0].actor_user_id).toBe(rows[0].factory_admin);
     });
   });
 
@@ -75,6 +78,7 @@ describe("actor, audit, history, auto-enrollment", () => {
   test("new course auto-enrolls group students", async () => {
     await withTx(appPool, async (c) => {
       const w = await makeWorld(c);
+      await asActor(c, w.adminUserId); // reference tables are admin-only (0010)
       const sub = await c.query(
         `INSERT INTO subjects (name, code, credits, hours) VALUES ('Доп', 'X-' || $1::text, 3, 36) RETURNING id`,
         [Date.now()],
@@ -96,6 +100,7 @@ describe("actor, audit, history, auto-enrollment", () => {
   test("new student in group is auto-enrolled", async () => {
     await withTx(appPool, async (c) => {
       const w = await makeWorld(c);
+      await asActor(c, w.adminUserId); // reference tables are admin-only (0010)
       const st = await c.query(
         `INSERT INTO students (group_id, last_name, first_name, birth_date, phone, email, card_no, admission_year)
          VALUES ($1, 'Новый', 'Студент', DATE '2005-01-01', '+77030000000', 'new.' || $2::text || '@s.test',
@@ -142,6 +147,7 @@ describe("actor, audit, history, auto-enrollment", () => {
   test("same group_id update does not re-activate dropped enrollment", async () => {
     await withTx(appPool, async (c) => {
       const w = await makeWorld(c);
+      await asActor(c, w.adminUserId); // reference tables are admin-only (0010)
       const s = w.students[0];
       await c.query(`UPDATE enrollments SET status = 'dropped' WHERE student_id = $1`, [s.id]);
       await c.query(`UPDATE students SET group_id = group_id, last_name = 'Другая' WHERE id = $1`, [s.id]);

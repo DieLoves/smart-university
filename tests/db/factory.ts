@@ -83,10 +83,15 @@ async function currentPeriod(c: PoolClient) {
 
 /**
  * Builds a small consistent university inside the caller's transaction.
- * Plain SQL without an actor (accounts are created as the factory administrator); every name is
- * unique per call.
+ * Plain SQL acting as the factory administrator (under su_app accounts and reference tables are
+ * administrator-only: users guard 0009, admin-only guard 0010); the caller's actor is restored
+ * afterwards. Every name is unique per call.
  */
-export async function makeWorld(c: PoolClient): Promise<World> {
+export function makeWorld(c: PoolClient): Promise<World> {
+  return asFactoryAdmin(c, () => buildWorld(c));
+}
+
+async function buildWorld(c: PoolClient): Promise<World> {
   const tag = `${Date.now().toString(36)}${(seq++).toString(36)}`;
 
   const adminUserId = await makeUser(c, tag, "admin", "admin");
