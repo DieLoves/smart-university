@@ -56,7 +56,7 @@ export const navConfig: Record<RoleCode, NavItem[]> = {
     { href: "/teacher/notifications", label: "Уведомления", icon: Bell, soon: true },
   ],
   student: [
-    { href: "/student", label: "Кабинет", icon: LayoutDashboard, taskId: "F06" },
+    { href: "/student", label: "Кабинет", icon: LayoutDashboard },
     { href: "/student/schedule", label: "Расписание", icon: CalendarDays, soon: true },
     { href: "/student/grades", label: "Оценки и посещаемость", icon: Award, soon: true },
     { href: "/student/exams", label: "Экзамены", icon: ClipboardCheck, soon: true },
