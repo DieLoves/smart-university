@@ -1,6 +1,6 @@
 import "server-only";
 import { withActor, type Actor } from "@/server/db";
-import type { ClassroomInput, SubjectInput } from "./schemas";
+import type { ClassroomInput, CurriculumSubjectInput, SubjectInput } from "./schemas";
 
 // Каждая запись — в withActor: триггер admin-only (0010) видит, кто пишет. Нарушения UNIQUE/FK/CHECK
 // доходят до действия как исключения Prisma.
@@ -22,4 +22,29 @@ export async function saveClassroom(actor: Actor, { id, ...data }: ClassroomInpu
 
 export async function deleteClassroom(actor: Actor, id: number): Promise<void> {
   await withActor(actor, (tx) => tx.classroom.delete({ where: { id } }));
+}
+
+/**
+ * Без id — добавляет дисциплину в семестр, с id — изменяет строку. Учебный план семестра
+ * (curricula) находится или создаётся в той же транзакции. Пустой план после удаления
+ * последней дисциплины не удаляем.
+ */
+export async function saveCurriculumSubject(
+  actor: Actor,
+  { id, specialtyId, semesterNo, ...data }: CurriculumSubjectInput,
+): Promise<void> {
+  await withActor(actor, async (tx) => {
+    const curriculum = await tx.curriculum.upsert({
+      where: { specialtyId_semesterNo: { specialtyId, semesterNo } },
+      create: { specialtyId, semesterNo },
+      update: {},
+      select: { id: true },
+    });
+    if (id) await tx.curriculumSubject.update({ where: { id }, data });
+    else await tx.curriculumSubject.create({ data: { ...data, curriculumId: curriculum.id } });
+  });
+}
+
+export async function deleteCurriculumSubject(actor: Actor, id: number): Promise<void> {
+  await withActor(actor, (tx) => tx.curriculumSubject.delete({ where: { id } }));
 }

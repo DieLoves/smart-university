@@ -1,12 +1,21 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma, withActor, type Actor } from "@/server/db";
 import { writeErrorState } from "@/server/forms";
-import { listClassrooms, listSubjects, listSubjectsForSelect } from "@/server/catalog/queries";
-import { classroomSchema, subjectSchema } from "@/server/catalog/schemas";
-import { deleteClassroom, deleteSubject, saveClassroom, saveSubject } from "@/server/catalog/service";
+import { getCurricula, listClassrooms, listSubjects, listSubjectsForSelect } from "@/server/catalog/queries";
+import { CONTROL_FORMS, classroomSchema, curriculumSubjectSchema, subjectSchema } from "@/server/catalog/schemas";
+import {
+  deleteClassroom,
+  deleteCurriculumSubject,
+  deleteSubject,
+  saveClassroom,
+  saveCurriculumSubject,
+  saveSubject,
+} from "@/server/catalog/service";
 import { revalidatePath } from "next/cache";
 import {
   deleteClassroomAction,
+  deleteCurriculumSubjectAction,
+  saveCurriculumSubjectAction,
   deleteSubjectAction,
   saveClassroomAction,
   saveSubjectAction,
@@ -84,8 +93,11 @@ afterAll(async () => {
   const c = await ownerPool.connect();
   try {
     await c.query("BEGIN");
-    await c.query("DELETE FROM curriculum_subjects WHERE curriculum_id = $1", [curriculumId]);
-    await c.query("DELETE FROM curricula WHERE id = $1", [curriculumId]);
+    await c.query(
+      "DELETE FROM curriculum_subjects WHERE curriculum_id IN (SELECT id FROM curricula WHERE specialty_id = $1)",
+      [specialtyId],
+    );
+    await c.query("DELETE FROM curricula WHERE specialty_id = $1", [specialtyId]);
     await c.query("DELETE FROM specialties WHERE id = $1", [specialtyId]);
     await c.query("DELETE FROM faculties WHERE id = $1", [facultyId]);
     await removeWorlds(c, [w]);
@@ -260,5 +272,123 @@ describe("catalog actions", () => {
       ok: false,
       message: "Нельзя удалить: есть связанные записи",
     });
+  });
+});
+
+describe("curricula", () => {
+  let planSubjectId: number;
+  let otherSubjectId: number;
+
+  it("getCurricula returns 8 semesters; empty ones have curriculumId null", async () => {
+    const list = await getCurricula(specialtyId);
+    expect(list.map((x) => x.semesterNo)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(list[0]).toEqual({
+      semesterNo: 1,
+      curriculumId,
+      items: [
+        {
+          id: expect.any(Number),
+          subjectId: usedSubjectId,
+          subjectName: `Занятая дисциплина ${tag}`,
+          hours: 72,
+          credits: 3,
+          controlForm: "экзамен",
+        },
+      ],
+    });
+    for (const sem of list.slice(1)) expect(sem).toEqual({ semesterNo: sem.semesterNo, curriculumId: null, items: [] });
+    expect(CONTROL_FORMS).toEqual(["экзамен", "зачёт", "дифференцированный зачёт"]);
+  });
+
+  it("curriculum is created on first subject of a semester", async () => {
+    await saveSubject(admin, { name: `План-А ${tag}`, code: `PLA-${tag}`, credits: 2, hours: 36 });
+    await saveSubject(admin, { name: `План-Б ${tag}`, code: `PLB-${tag}`, credits: 2, hours: 36 });
+    planSubjectId = (await subjectByCode(`PLA-${tag}`))!.id;
+    otherSubjectId = (await subjectByCode(`PLB-${tag}`))!.id;
+    expect(await prisma.curriculum.findFirst({ where: { specialtyId, semesterNo: 2 } })).toBeNull();
+
+    await saveCurriculumSubject(admin, {
+      specialtyId,
+      semesterNo: 2,
+      subjectId: planSubjectId,
+      hours: 36,
+      credits: 2,
+      controlForm: "зачёт",
+    });
+    const list = await getCurricula(specialtyId);
+    expect(list[1].curriculumId).not.toBeNull();
+    expect(list[1].items).toEqual([
+      { id: expect.any(Number), subjectId: planSubjectId, subjectName: `План-А ${tag}`, hours: 36, credits: 2, controlForm: "зачёт" },
+    ]);
+
+    // The second subject reuses the same curriculum.
+    await saveCurriculumSubject(admin, {
+      specialtyId,
+      semesterNo: 2,
+      subjectId: otherSubjectId,
+      hours: 54,
+      credits: 3,
+      controlForm: "дифференцированный зачёт",
+    });
+    const after = await getCurricula(specialtyId);
+    expect(after[1].curriculumId).toBe(list[1].curriculumId);
+    expect(after[1].items).toHaveLength(2);
+    expect(await prisma.curriculum.count({ where: { specialtyId, semesterNo: 2 } })).toBe(1);
+  });
+
+  it("edits a row and deletes it; the empty curriculum stays", async () => {
+    const row = (await getCurricula(specialtyId))[1].items.find((i) => i.subjectId === otherSubjectId)!;
+    await saveCurriculumSubject(admin, {
+      id: row.id,
+      specialtyId,
+      semesterNo: 2,
+      subjectId: otherSubjectId,
+      hours: 60,
+      credits: 4,
+      controlForm: "экзамен",
+    });
+    expect((await getCurricula(specialtyId))[1].items.find((i) => i.id === row.id)).toMatchObject({
+      hours: 60,
+      credits: 4,
+      controlForm: "экзамен",
+    });
+    for (const i of (await getCurricula(specialtyId))[1].items) await deleteCurriculumSubject(admin, i.id);
+    const sem = (await getCurricula(specialtyId))[1];
+    expect(sem.items).toEqual([]);
+    expect(sem.curriculumId).not.toBeNull();
+  });
+
+  it("same subject twice in one semester → error under subjectId", async () => {
+    const fields = {
+      specialtyId: String(specialtyId),
+      semesterNo: "3",
+      subjectId: String(planSubjectId),
+      hours: "36",
+      credits: "2",
+      controlForm: "зачёт",
+    };
+    expect(await saveCurriculumSubjectAction({}, form(fields))).toEqual({ ok: true, message: "Дисциплина добавлена в план" });
+    expect(revalidatePath).toHaveBeenCalledWith("/admin/curricula");
+    const dup = await saveCurriculumSubjectAction({}, form(fields));
+    expect(dup.fieldErrors).toEqual({ subjectId: ["Дисциплина уже есть в этом семестре"] });
+  });
+
+  it("schema bounds and control form", () => {
+    const base = { specialtyId: "1", semesterNo: "1", subjectId: "1", hours: "36", credits: "2", controlForm: "зачёт" };
+    expect(curriculumSubjectSchema.safeParse(base).success).toBe(true);
+    const bad = curriculumSubjectSchema.safeParse({ ...base, semesterNo: "9", hours: "0", credits: "31", controlForm: "тест", subjectId: "" });
+    expect(bad.success).toBe(false);
+    expect(Object.keys(bad.error!.flatten().fieldErrors).sort()).toEqual(["controlForm", "credits", "hours", "semesterNo", "subjectId"]);
+  });
+
+  it("delete action removes a row; teacher actor is refused by the trigger", async () => {
+    const row = (await getCurricula(specialtyId))[2].items[0];
+    const e = await caught(() => deleteCurriculumSubject(teacher, row.id));
+    expect(String((e as Error).message)).toMatch(/SU_FORBIDDEN/);
+    expect(await deleteCurriculumSubjectAction({}, form({ id: String(row.id) }))).toEqual({
+      ok: true,
+      message: "Дисциплина удалена из плана",
+    });
+    expect((await getCurricula(specialtyId))[2].items).toEqual([]);
   });
 });

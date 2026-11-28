@@ -2,8 +2,15 @@
 
 import { adminAction } from "@/server/admin-action";
 import type { FormState } from "@/server/forms";
-import { classroomSchema, deleteSchema, subjectSchema } from "./schemas";
-import { deleteClassroom, deleteSubject, saveClassroom, saveSubject } from "./service";
+import { classroomSchema, curriculumSubjectSchema, deleteSchema, subjectSchema } from "./schemas";
+import {
+  deleteClassroom,
+  deleteCurriculumSubject,
+  deleteSubject,
+  saveClassroom,
+  saveCurriculumSubject,
+  saveSubject,
+} from "./service";
 
 // Все действия — для useActionState: (prev, formData) => FormState. Без поля id запись создаётся,
 // с id — изменяется; удаление ждёт только id.
@@ -56,5 +63,34 @@ export async function deleteClassroomAction(_prev: FormState, formData: FormData
     run: (actor, { id }) => deleteClassroom(actor, id),
     success: "Аудитория удалена",
     revalidate: ["/admin/classrooms"],
+  });
+}
+
+export async function saveCurriculumSubjectAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  return adminAction({
+    schema: curriculumSubjectSchema,
+    formData,
+    run: async (actor, data) => {
+      await saveCurriculumSubject(actor, data);
+      return data.id ? "Изменения в плане сохранены" : "Дисциплина добавлена в план";
+    },
+    success: "Изменения в плане сохранены",
+    unique: {
+      curriculum_subjects_curriculum_id_subject_id_key: {
+        field: "subjectId",
+        message: "Дисциплина уже есть в этом семестре",
+      },
+    },
+    revalidate: ["/admin/curricula"],
+  });
+}
+
+export async function deleteCurriculumSubjectAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  return adminAction({
+    schema: deleteSchema,
+    formData,
+    run: (actor, { id }) => deleteCurriculumSubject(actor, id),
+    success: "Дисциплина удалена из плана",
+    revalidate: ["/admin/curricula"],
   });
 }

@@ -47,3 +47,44 @@ export async function listClassrooms(): Promise<ClassroomRow[]> {
   });
   return rows.map(({ _count, ...r }) => ({ ...r, lessonsCount: _count.lessons }));
 }
+
+export type CurriculumItem = {
+  id: number;
+  subjectId: number;
+  subjectName: string;
+  hours: number;
+  credits: number;
+  controlForm: string;
+};
+export type SemesterPlan = { semesterNo: number; curriculumId: number | null; items: CurriculumItem[] };
+
+export const SEMESTERS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
+
+/** Учебный план специальности: всегда 8 семестров, нет плана — curriculumId null и пустой список. */
+export async function getCurricula(specialtyId: number): Promise<SemesterPlan[]> {
+  const rows = await prisma.curriculum.findMany({
+    where: { specialtyId },
+    select: {
+      id: true,
+      semesterNo: true,
+      subjects: {
+        select: {
+          id: true,
+          subjectId: true,
+          hours: true,
+          credits: true,
+          controlForm: true,
+          subject: { select: { name: true } },
+        },
+      },
+    },
+  });
+  const bySemester = new Map(rows.map((r) => [r.semesterNo, r]));
+  return SEMESTERS.map((semesterNo) => {
+    const row = bySemester.get(semesterNo);
+    const items = (row?.subjects ?? [])
+      .map(({ subject, ...s }) => ({ ...s, subjectName: subject.name }))
+      .sort((a, b) => a.subjectName.localeCompare(b.subjectName, "ru"));
+    return { semesterNo, curriculumId: row?.id ?? null, items };
+  });
+}

@@ -34,9 +34,26 @@ export const classroomSchema = z.object({
   capacity: intInRange(1, 1000, "Укажите вместимость", "Вместимость — от 1 до 1000"),
 });
 
+/** Совпадает с CHECK curriculum_subjects_control_form_check (миграция 0010). */
+export const CONTROL_FORMS = ["экзамен", "зачёт", "дифференцированный зачёт"] as const;
+
+const requiredId = (empty: string) =>
+  z.preprocess(blankToUndefined, z.coerce.number({ error: empty }).int(empty).positive(empty));
+
+export const curriculumSubjectSchema = z.object({
+  id: optionalId,
+  specialtyId: requiredId("Не выбрана специальность"),
+  semesterNo: intInRange(1, 8, "Укажите семестр", "Семестр — от 1 до 8"),
+  subjectId: requiredId("Выберите дисциплину"),
+  hours: intInRange(1, 1000, "Укажите часы", "Часов — от 1 до 1000"),
+  credits: intInRange(1, 30, "Укажите зачётные единицы", "Зачётных единиц — от 1 до 30"),
+  controlForm: z.enum(CONTROL_FORMS, { error: "Выберите форму контроля" }),
+});
+
 export const deleteSchema = z.object({
   id: z.preprocess(blankToUndefined, z.coerce.number({ error: "Не выбрана запись" }).int().positive("Не выбрана запись")),
 });
 
 export type SubjectInput = z.output<typeof subjectSchema>;
 export type ClassroomInput = z.output<typeof classroomSchema>;
+export type CurriculumSubjectInput = z.output<typeof curriculumSubjectSchema>;
