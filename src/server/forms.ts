@@ -50,14 +50,18 @@ function constraintErrorOf(e: unknown): ConstraintError | null {
 }
 
 /**
- * Неудачная запись → FormState. Правила из БД (SU_*: текст) и нарушения UNIQUE, FK, CHECK становятся
- * сообщениями; всё остальное — настоящая авария, её пробрасываем дальше.
+ * Неудачная запись → FormState. Правила из БД (SU_*: текст), «запись не найдена» (P2025) и нарушения
+ * UNIQUE, FK, CHECK становятся сообщениями; всё остальное — настоящая авария, её пробрасываем дальше.
  * unique: имя ограничения (или колонка) → под каким полем какое сообщение, например
  * { faculties_code_key: { field: "code", message: "Код уже занят" } }.
  */
 export function writeErrorState(e: unknown, unique: UniqueMap = {}): FormState {
   const su = parseDbError(e);
   if (su) return { ok: false, message: su.message };
+  // P2025: update/delete не нашли строку — её удалили, пока страница была открыта.
+  if (e instanceof Error && (e as { code?: unknown }).code === "P2025") {
+    return { ok: false, message: "Запись не найдена: возможно, её уже удалили. Обновите страницу." };
+  }
 
   const c = constraintErrorOf(e);
   if (!c) throw e;
