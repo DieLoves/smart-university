@@ -34,7 +34,9 @@ export function FilterBar({ search, filters }: FilterBarProps) {
 
   // Меняет параметры в URL. Пустое значение удаляет параметр (в адресе не бывает «?q=»), а page
   // сбрасывается всегда: при новом фильтре нужна первая страница результатов.
-  function apply(changes: Record<string, string | null>) {
+  // Фильтр — push: это отдельный шаг истории, «Назад» вернёт прежний фильтр. Поиск — replace:
+  // каждая буква не должна становиться своим шагом «Назад».
+  function apply(changes: Record<string, string | null>, mode: "push" | "replace") {
     const next = new URLSearchParams(searchParams.toString());
     for (const [key, value] of Object.entries(changes)) {
       if (value) next.set(key, value);
@@ -42,19 +44,34 @@ export function FilterBar({ search, filters }: FilterBarProps) {
     }
     next.delete("page");
     const query = next.toString();
-    // replace, а не push: каждая буква поиска не должна становиться отдельным шагом «Назад».
-    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+    router[mode](query ? `${pathname}?${query}` : pathname, { scroll: false });
   }
 
   // Текст поиска — в useState, чтобы поле откликалось сразу; в URL он попадает с задержкой.
-  const [query, setQuery] = useState(searchParams.get("q") ?? "");
+  const urlQuery = searchParams.get("q") ?? "";
+  const [query, setQuery] = useState(urlQuery);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Последнее q, которое поле записало в URL само.
+  const writtenQuery = useRef(urlQuery);
+
+  // URL поменялся не из-за нас («Назад», «Вперёд», ссылка) — переписываем поле из URL. Свою же
+  // запись пропускаем: иначе ответ сервера затёр бы то, что пользователь успел допечатать.
+  useEffect(() => {
+    if (urlQuery === writtenQuery.current) return;
+    writtenQuery.current = urlQuery;
+    clearTimeout(timer.current);
+    setQuery(urlQuery);
+  }, [urlQuery]);
+
   useEffect(() => () => clearTimeout(timer.current), []);
 
   function onSearchChange(value: string) {
     setQuery(value);
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => apply({ q: value.trim() }), SEARCH_DELAY_MS);
+    timer.current = setTimeout(() => {
+      writtenQuery.current = value.trim();
+      apply({ q: value.trim() }, "replace");
+    }, SEARCH_DELAY_MS);
   }
 
   return (
@@ -81,7 +98,7 @@ export function FilterBar({ search, filters }: FilterBarProps) {
             key={filter.key}
             items={items}
             value={searchParams.get(filter.key) ?? ""}
-            onValueChange={(value) => apply({ [filter.key]: value })}
+            onValueChange={(value) => apply({ [filter.key]: value }, "push")}
           >
             <SelectTrigger aria-label={filter.label} className="h-9 w-full bg-card sm:w-auto sm:min-w-44">
               <SelectValue />

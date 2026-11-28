@@ -48,7 +48,10 @@ const Toaster = ({ ...props }: ToasterProps) => {
           "--border-radius": "var(--radius)",
         } as React.CSSProperties
       }
+      // Подписи для экранного диктора — по-русски (по умолчанию в sonner английские).
+      containerAriaLabel="Уведомления"
       toastOptions={{
+        closeButtonAriaLabel: "Закрыть уведомление",
         classNames: {
           toast: "cn-toast",
         },
