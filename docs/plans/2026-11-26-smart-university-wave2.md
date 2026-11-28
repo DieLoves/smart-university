@@ -14,7 +14,8 @@
 
 Действуют все Global Constraints волны 1 (`docs/plans/2026-11-19-smart-university-wave1.md`, раздел «Global Constraints»). Дополнительно:
 
-- **Решение пользователя 2026-11-26:** фронтенд-задания F02–F08 делает исполнитель, пользователь их не пишет. Бывшие F02 (карточка студента), F03 (преподаватели), F04 (специальности и группы) входят в эту волну как обычные задачи. Оранжевые бейджи `F##` и `TaskStub` из интерфейса убираются.
+- **Решение пользователя 2026-11-28 (уточняет решение 2026-11-26 «F02–F08 делает исполнитель»):** пользователь сам делает **страницы** трёх задач — F04 «Специальности и группы» (часть Task 4), F09 «Дисциплины и аудитории» (Task 5), F02 «Карточка студента» (Task 9). Для них исполнитель делает всё серверное (`schemas/queries/service/actions` + тесты `tests/server/*`), маршрут с `<TaskStub id="F##" />` и карточку `docs/tasks/F##-*.md` по образцу F01; страницу, e2e и UI-критерии делает пользователь, затем ревью по «готово F##» (`docs/tasks/README.md`). Остальные задания (F03, F05–F08) делает исполнитель. Бейджи `F##` в меню остаются только у F02/F04/F09.
+- Даты страховки: F04 — 2026-12-03, F09 — 2026-12-04, F02 — 2026-12-06. До даты страховки исполнитель страницы этих заданий не пишет.
 - Новые SQL-объекты — только в новой миграции `prisma/migrations/0010_wave2_admin_guards/migration.sql` (0001–0009 не трогать). Правила AGENTS.md: каждый ручной btree-индекс дублируется `@@index(..., map:)` в `schema.prisma`; строку `DROP INDEX "students_fio_trgm_idx";` из сгенерированных миграций удалять; `bunx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script` после задачи — пусто.
 - Нарушение правила в БД — `RAISE EXCEPTION 'SU_FORBIDDEN: <русский текст>'`; новых кодов ошибок не вводим.
 - Права записи: **все пути записи волны 2 — только администратор.** Проверка в двух местах: `requireRole('admin')` в action и триггер в БД (Task 1). Тесты DB-guard идут через `appPool` (под `su_owner` guard намеренно не срабатывает — так работают seed и процедуры `sp_*`).
@@ -96,13 +97,12 @@ e2e/admin-{structure,catalog,teachers,students,assignments}.spec.ts
 **Files:**
 - Create: `e2e/global-setup.ts`
 - Modify: `playwright.config.ts`, `e2e/auth.spec.ts` (только если что-то зависит от дев-БД), `src/components/shell/nav-config.tsx`, `src/components/shell/app-sidebar.tsx`, `docs/tasks/README.md`, `docs/specs/smart-university.md` (таблица «Решения»)
-- Delete: `src/components/common/task-stub.tsx`
 
-**Interfaces — Produces:** `bun run e2e` сам готовит `smartuni_test`: `resetTestDatabase()` из `scripts/db-test-reset.ts`, затем `prisma/seed.ts` с `MIGRATE_DATABASE_URL=$TEST_MIGRATE_DATABASE_URL` и `DATABASE_URL=$TEST_DATABASE_URL`. `webServer`: `bun run dev --port 3100` с `DATABASE_URL=$TEST_DATABASE_URL`, `APP_URL=http://localhost:3100`, `reuseExistingServer: false`. `NavItem` без поля `taskId`.
+**Interfaces — Produces:** `TaskStub` знает F02, F04, F09 (заголовок + путь карточки). `bun run e2e` сам готовит `smartuni_test`: `resetTestDatabase()` из `scripts/db-test-reset.ts`, затем `prisma/seed.ts` с `MIGRATE_DATABASE_URL=$TEST_MIGRATE_DATABASE_URL` и `DATABASE_URL=$TEST_DATABASE_URL`. `webServer`: `bun run dev --port 3100` с `DATABASE_URL=$TEST_DATABASE_URL`, `APP_URL=http://localhost:3100`, `reuseExistingServer: false`. `NavItem` без поля `taskId`.
 
 - [ ] **Step 1:** `e2e/global-setup.ts` + правка `playwright.config.ts` (порт по умолчанию 3100, `globalSetup`, env webServer). Комментарий в конфиге: «e2e пишет только в smartuni_test; не запускать вместе с `bun run test`».
 - [ ] **Step 2:** `bun run e2e` → 11/11 PASS (7 auth + 4 F01). Проверить, что в дев-БД `smartuni` не появилось новых строк `login_history` за время прогона (`SELECT max(id)` до и после).
-- [ ] **Step 3:** Меню: убрать `taskId` из `NavItem` и все бейджи `F##` в `app-sidebar.tsx`; заменить `aria-disabled` на role-less `div` пунктов `soon` корректной разметкой (не-ссылка с `aria-disabled` только у элементов с ролью; простой вариант — `<span>` с `title`/подписью «скоро» без aria-disabled). Удалить `task-stub.tsx` (нигде не используется). В `docs/tasks/README.md`: F02–F08 — «делает исполнитель (решение 2026-11-26)». В спеке, таблица «Решения»: строка «2026-11-26: фронтенд-задания F02–F08 передаются исполнителю — пользователь».
+- [ ] **Step 3:** Меню: бейдж `taskId` оставить только у «Структура» (F04) и «Дисциплины и планы» (F09); у «Преподаватели», «Расписание», «Отчёты», «Кабинет», «История попыток» убрать; заменить `aria-disabled` на role-less `div` пунктов `soon` корректной разметкой (не-ссылка с `aria-disabled` только у элементов с ролью; простой вариант — `<span>` с `title`/подписью «скоро» без aria-disabled). В `TaskStub` добавить F02, F04, F09. В `docs/tasks/README.md`: таблица заданий — F02, F04, F09 у пользователя (даты страховки выше), F03, F05–F08 — «делает исполнитель». В спеке, таблица «Решения»: строка «2026-11-28: пользователь делает страницы F02, F04, F09; F03, F05–F08 — исполнитель — пользователь».
 - [ ] **Step 4:** `bun run typecheck && bun run lint && bun run e2e` → чисто.
 - [ ] **Step 5:** Commit `chore: e2e on test database, drop task badges`.
 
@@ -130,7 +130,9 @@ e2e/admin-{structure,catalog,teachers,students,assignments}.spec.ts
 - [ ] **Step 4:** `bun run test tests/server tests/auth && bun run typecheck && bun run lint` → PASS; `bun run e2e` → 11/11.
 - [ ] **Step 5:** Commit `feat(ui): admin form, list and dialog building blocks`.
 
-### Task 4: Структура: факультеты (эталон), специальности и группы (бывшее F04)
+### Task 4: Структура: факультеты (эталон) + сервер и карточка задания F04 «Специальности и группы»
+
+**Делят работу:** исполнитель — весь сервер (факультеты, специальности, группы), страница с блоком факультетов как **эталон CRUD-диалогов**, e2e факультетов, карточка `docs/tasks/F04-specialties-groups.md`. Пользователь — диалоги и блоки специальностей и групп на той же странице (`specialty-dialog.tsx`, `group-dialog.tsx`) и e2e к ним. До готовности F04 на месте блоков специальностей/групп в карточке факультета — `<TaskStub id="F04" />`.
 
 **Files:**
 - Create: `src/server/structure/{schemas,queries,service,actions}.ts`, `src/app/(app)/admin/structure/{page.tsx,faculty-dialog.tsx,specialty-dialog.tsx,group-dialog.tsx}`, `tests/server/structure.test.ts`, `e2e/admin-structure.spec.ts`
@@ -150,7 +152,9 @@ e2e/admin-{structure,catalog,teachers,students,assignments}.spec.ts
 - [ ] **Step 4:** `bun run test tests/server/structure.test.ts && bun run e2e e2e/admin-structure.spec.ts && bun run typecheck && bun run lint` → PASS.
 - [ ] **Step 5:** Commit `feat(admin): structure — faculties, specialties, groups`.
 
-### Task 5: Дисциплины и аудитории
+### Task 5: Сервер и карточка задания F09 «Дисциплины и аудитории»
+
+**Делят работу:** исполнитель — `src/server/catalog/*` для дисциплин и аудиторий + `tests/server/catalog.test.ts`, маршрут `/admin/classrooms` и вкладка «Дисциплины» на `/admin/curricula` с `<TaskStub id="F09" />`, карточка `docs/tasks/F09-subjects-classrooms.md` (эталоны: факультеты из Task 4, `DataTable`/`FormDialog` из Task 3). Пользователь — страницы, диалоги, e2e `e2e/admin-catalog.spec.ts` (сценарии ниже — критерии приёмки карточки).
 
 **Files:**
 - Create: `src/server/catalog/{schemas,queries,service,actions}.ts` (дисциплины, аудитории; учебные планы добавит Task 6), `src/app/(app)/admin/curricula/{page.tsx,subject-dialog.tsx}`, `src/app/(app)/admin/classrooms/{page.tsx,classroom-dialog.tsx}`, `tests/server/catalog.test.ts`, `e2e/admin-catalog.spec.ts`
@@ -216,7 +220,9 @@ e2e/admin-{structure,catalog,teachers,students,assignments}.spec.ts
 - [ ] **Step 2–4:** FAIL → реализация → PASS. Ручная проверка на дев-БД с нагрузочными данными (≈5060 студентов): поиск отвечает < 300 мс.
 - [ ] **Step 5:** Commit `feat(admin): students list with search, filters and paging`.
 
-### Task 9: Карточка студента и действия: архив, восстановление, перевод, статус (бывшее F02)
+### Task 9: Сервер и карточка задания F02 «Карточка студента» (архив, восстановление, перевод, статус)
+
+**Делят работу:** исполнитель — `getStudentCard` и service/actions действий + тесты, маршрут `/admin/students/[id]` с `<TaskStub id="F02" />`, ссылка из списка студентов, карточка `docs/tasks/F02-student-card.md` (эталоны: список студентов из Task 8, диалоги факультетов из Task 4). Пользователь — страница, вкладки, диалоги действий, e2e (сценарий ниже — критерий приёмки карточки).
 
 **Files:**
 - Create: `src/app/(app)/admin/students/[id]/{page.tsx,student-actions.tsx,transfer-dialog.tsx,status-dialog.tsx}`
@@ -251,7 +257,7 @@ e2e/admin-{structure,catalog,teachers,students,assignments}.spec.ts
 **Files:** Modify: `docs/tasks/README.md` (статусы), `docs/plans/2026-11-26-smart-university-wave2.md` (отметки), этот план — «ЗАВЕРШЁН»; Delete: `.superpowers/sdd/2026-11-19-smart-university-wave1/` (git-ignored, триаж перенесён ниже).
 
 - [ ] **Step 1:** Полный прогон: `bun run test`, затем `bun run e2e`, `bun run typecheck`, `bun run lint`, `bun run build`, `bunx prisma migrate diff …` → всё чисто; `bun run db:migrate` на дев-БД уже применён (0010).
-- [ ] **Step 2:** Проверить: в меню админа у разделов волны 2 нет «скоро»; у разделов волн 3–4 — есть.
+- [ ] **Step 2:** Проверить: в меню админа у разделов волны 2 нет «скоро»; у разделов волн 3–4 — есть. Задания F02/F04/F09 сданы и прошли ревью — либо прошла дата страховки и исполнитель доделал страницу (пользователь решает, разбирать ли решение). Волна не закрывается с `TaskStub` на маршруте.
 - [ ] **Step 3:** Скриншоты для пользователя (светлая/тёмная, 1440 и 390 px): структура, учебные планы, преподаватели (список+карточка), студенты (список+карточка), назначения — в scratchpad, показать пользователю простыми словами, что теперь можно делать.
 - [ ] **Step 4:** Удалить workspace SDD волны 1 (триаж ниже), commit `docs: close wave 2`.
 
