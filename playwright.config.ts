@@ -1,12 +1,16 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// e2e runs against the dev database `smartuni` with the demo seed (`bun run db:reset`).
-// Tests only log in and out, so demo data stays as it is (login_history grows, as in real use).
-const PORT = Number(process.env.E2E_PORT ?? 3000);
+import { existsSync } from "node:fs";
+
+// e2e пишет только в smartuni_test; не запускать вместе с `bun run test` (оба пересоздают эту БД).
+// globalSetup пересоздаёт smartuni_test и заливает демо-сид; dev-сервер на порту 3100 смотрит в неё же.
+if (existsSync(".env")) process.loadEnvFile(".env");
+const PORT = Number(process.env.E2E_PORT ?? 3100);
 const baseURL = `http://localhost:${PORT}`;
 
 export default defineConfig({
   testDir: "e2e",
+  globalSetup: "./e2e/global-setup.ts",
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,
@@ -24,7 +28,11 @@ export default defineConfig({
   webServer: {
     command: `bun run dev --port ${PORT}`,
     url: baseURL,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: false,
+    env: {
+      DATABASE_URL: process.env.TEST_DATABASE_URL ?? "",
+      APP_URL: baseURL,
+    },
     timeout: 180_000,
   },
 });

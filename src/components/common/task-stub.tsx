@@ -4,7 +4,9 @@ import { Card } from "@/components/ui/card";
 
 /** Assignments of the user (docs/tasks/). A route of an assignment shows this card until it is done. */
 const TASKS: Record<string, { title: string; file: string }> = {
-  F01: { title: "Регистрация и восстановление пароля", file: "docs/tasks/F01-register-forgot.md" },
+  F02: { title: "Карточка студента", file: "docs/tasks/F02-student-card.md" },
+  F04: { title: "Специальности и группы", file: "docs/tasks/F04-specialties-groups.md" },
+  F09: { title: "Дисциплины и аудитории", file: "docs/tasks/F09-subjects-classrooms.md" },
 };
 
 export function TaskStub({ id }: { id: string }) {

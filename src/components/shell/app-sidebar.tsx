@@ -117,13 +117,13 @@ function SoonGroup({ items }: { items: NavItem[] }) {
         <SidebarMenu>
           {items.map((item) => (
             <SidebarMenuItem key={item.href}>
-              <div
-                aria-disabled="true"
+              <span
+                title="Скоро"
                 className={`flex h-9 items-center gap-2 rounded-md px-2 text-sm text-sidebar-foreground/55 [&>svg]:size-4 [&>svg]:shrink-0 ${item.taskId ? "pr-12" : ""}`}
               >
                 <item.icon aria-hidden />
                 <span className="truncate">{item.label}</span>
-              </div>
+              </span>
               {item.taskId ? <TaskBadge id={item.taskId} /> : null}
             </SidebarMenuItem>
           ))}
