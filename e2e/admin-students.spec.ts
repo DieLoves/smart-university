@@ -84,3 +84,19 @@ test("admin creates a student", async ({ page }) => {
   await expect(row).toHaveCount(1);
   await expect(row).toContainText("Учится");
 });
+
+test("a row link opens the student card page", async ({ page }) => {
+  await loginAsAdmin(page);
+  await page.goto("/admin/students");
+  await page.getByRole("searchbox", { name: "Поиск" }).fill("SU-2026-10001");
+  const row = page.getByRole("row").nth(1);
+  await expect(row).toContainText("SU-2026-10001");
+  await row.getByRole("link").click();
+  await expect(page).toHaveURL(/\/admin\/students\/\d+$/, { timeout: 60_000 });
+  // The card is the assignment F02: until it is done the page shows the stub.
+  await expect(page.getByText("Задание F02", { exact: true })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("link", { name: "← Все студенты" })).toBeVisible();
+
+  await page.goto("/admin/students/999999");
+  await expect(page.getByText("Студент не найден")).toBeVisible({ timeout: 60_000 });
+});

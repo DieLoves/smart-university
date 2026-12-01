@@ -1,6 +1,6 @@
 import "server-only";
 import { withActor, type Actor } from "@/server/db";
-import type { StudentInput } from "./schemas";
+import type { StudentInput, StudentStatus } from "./schemas";
 
 // Запись — в withActor: триггер admin-only (0010) видит, кто пишет.
 
@@ -18,5 +18,36 @@ export async function saveStudent(actor: Actor, { id, groupId, middleName, ...re
       if (!groupId) throw new Error("groupId is required to create a student");
       await tx.student.create({ data: { ...data, groupId } });
     }
+  });
+}
+
+// Архив, восстановление и перевод — только процедурами: они сами меняют записи на курсы. Правила
+// («только администратор», «студент в архиве», «уже в этой группе») проверяет БД и отвечает
+// SU_FORBIDDEN / SU_SAME_GROUP с русским текстом; writeErrorState показывает его как есть.
+
+export async function archiveStudent(actor: Actor, id: number): Promise<void> {
+  await withActor(actor, (tx) => tx.$executeRaw`CALL sp_archive_student(${id})`);
+}
+
+export async function restoreStudent(actor: Actor, id: number): Promise<void> {
+  await withActor(actor, (tx) => tx.$executeRaw`CALL sp_restore_student(${id})`);
+}
+
+export async function transferStudent(actor: Actor, id: number, groupId: number): Promise<void> {
+  await withActor(actor, (tx) => tx.$executeRaw`CALL sp_transfer_student(${id}, ${groupId})`);
+}
+
+/** Тот же класс ошибки, что у правил БД: writeErrorState покажет текст в форме. */
+export const ARCHIVED_STATUS_MESSAGE = "Сначала восстановите студента";
+
+/**
+ * Статус меняется обычным UPDATE: триггеры сами пишут student_status_history и переводят записи на
+ * курсы. Архивному студенту статус не меняем — это правило сервиса (в БД его нет).
+ */
+export async function setStudentStatus(actor: Actor, id: number, status: StudentStatus): Promise<void> {
+  await withActor(actor, async (tx) => {
+    const s = await tx.student.findUniqueOrThrow({ where: { id }, select: { archivedAt: true } });
+    if (s.archivedAt) throw new Error(`SU_FORBIDDEN: ${ARCHIVED_STATUS_MESSAGE}`);
+    await tx.student.update({ where: { id }, data: { status } });
   });
 }

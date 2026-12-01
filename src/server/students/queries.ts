@@ -2,7 +2,7 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/server/db";
 import { PAGE_SIZE, clampPage } from "@/lib/search-params";
-import type { StudentStatus } from "./schemas";
+import { STUDENT_STATUSES, isStudentStatus, type StudentStatus } from "./schemas";
 
 export type StudentRow = {
   id: number;
@@ -101,6 +101,166 @@ export async function listStudents(p: StudentListParams): Promise<{ rows: Studen
       facultyName: r.faculty_name,
       status: r.status as StudentStatus,
       isArchived: r.archived_at !== null,
+    })),
+  };
+}
+
+export type StudentCard = {
+  card: {
+    studentId: number;
+    fullName: string;
+    cardNo: string;
+    groupId: number;
+    groupName: string;
+    specialtyName: string;
+    facultyId: number;
+    facultyName: string;
+    status: StudentStatus;
+    admissionYear: number;
+    isArchived: boolean;
+    birthDate: Date;
+    phone: string;
+    email: string;
+    archivedAt: Date | null;
+    /** Для кнопки «Изменить» (диалог из списка студентов). */
+    lastName: string;
+    firstName: string;
+    middleName: string | null;
+  };
+  /** fn_student_gpa; null, пока нет оценок. */
+  gpa: number | null;
+  /** v_student_performance: по строке на курс. */
+  performance: {
+    courseId: number;
+    subjectName: string;
+    avgGrade: number | null;
+    attendancePercent: number | null;
+    finalGrade: number | null;
+  }[];
+  /** v_academic_debts: по строке на пару (курс, причина). */
+  debts: { subjectName: string; reason: "low_grade" | "low_attendance" | "exam_failed" }[];
+  /** Новые сверху. */
+  history: { at: Date; kind: "status" | "group" | "archive"; text: string }[];
+};
+
+type CardRow = {
+  student_id: number;
+  full_name: string;
+  card_no: string;
+  group_id: number;
+  group_name: string;
+  specialty_name: string;
+  faculty_id: number;
+  faculty_name: string;
+  status: string;
+  admission_year: number;
+  is_archived: boolean;
+  birth_date: Date;
+  phone: string;
+  email: string;
+  archived_at: Date | null;
+  last_name: string;
+  first_name: string;
+  middle_name: string | null;
+  gpa: string | number | null;
+};
+
+type PerfRow = {
+  course_id: number;
+  subject_name: string;
+  avg_grade: string | number | null;
+  attendance_percent: string | number | null;
+  final_grade: string | number | null;
+};
+
+type HistoryRow = { at: Date; kind: "status" | "group" | "archive"; text: string; ord: number };
+
+const num = (v: string | number | null) => (v === null ? null : Number(v));
+const statusLabel = (s: string) => (isStudentStatus(s) ? STUDENT_STATUSES[s] : s);
+
+/**
+ * Всё для карточки студента. null — такого студента нет. История — из student_status_history и
+ * audit_logs (смена группы и архива), новые сверху; при равном времени — более поздняя запись выше.
+ */
+export async function getStudentCard(id: number): Promise<StudentCard | null> {
+  const [row] = await prisma.$queryRaw<CardRow[]>(Prisma.sql`
+    SELECT c.*, s.birth_date, s.phone, s.email, s.archived_at, s.last_name, s.first_name, s.middle_name,
+           fn_student_gpa(s.id) AS gpa
+      FROM v_student_card c
+      JOIN students s ON s.id = c.student_id
+     WHERE c.student_id = ${id}`);
+  if (!row) return null;
+
+  const [performance, debts, history] = await Promise.all([
+    prisma.$queryRaw<PerfRow[]>(Prisma.sql`
+      SELECT course_id, subject_name, avg_grade, attendance_percent, final_grade
+        FROM v_student_performance WHERE student_id = ${id}
+       ORDER BY subject_name, course_id`),
+    prisma.$queryRaw<{ subject_name: string; reason: string }[]>(Prisma.sql`
+      SELECT subject_name, reason FROM v_academic_debts WHERE student_id = ${id}
+       ORDER BY subject_name, reason`),
+    prisma.$queryRaw<HistoryRow[]>(Prisma.sql`
+      SELECT h.changed_at AS at, 'status'::text AS kind, h.id::bigint AS ord,
+             CASE WHEN h.old_status IS NULL THEN h.new_status ELSE h.old_status || ' > ' || h.new_status END AS text
+        FROM student_status_history h WHERE h.student_id = ${id}
+      UNION ALL
+      SELECT a.created_at, 'group', a.id::bigint,
+             coalesce(og.name, '?') || ' > ' || coalesce(ng.name, '?')
+        FROM audit_logs a
+        LEFT JOIN groups og ON og.id = (a.old_data ->> 'group_id')::integer
+        LEFT JOIN groups ng ON ng.id = (a.new_data ->> 'group_id')::integer
+       WHERE a.table_name = 'students' AND a.operation = 'UPDATE' AND a.record_id = ${id}
+         AND a.old_data ->> 'group_id' IS DISTINCT FROM a.new_data ->> 'group_id'
+      UNION ALL
+      SELECT a.created_at, 'archive', a.id::bigint,
+             CASE WHEN a.new_data ->> 'archived_at' IS NULL THEN 'restored' ELSE 'archived' END
+        FROM audit_logs a
+       WHERE a.table_name = 'students' AND a.operation = 'UPDATE' AND a.record_id = ${id}
+         AND a.old_data ->> 'archived_at' IS DISTINCT FROM a.new_data ->> 'archived_at'
+       ORDER BY at DESC, ord DESC`),
+  ]);
+
+  return {
+    card: {
+      studentId: row.student_id,
+      fullName: row.full_name,
+      cardNo: row.card_no,
+      groupId: row.group_id,
+      groupName: row.group_name,
+      specialtyName: row.specialty_name,
+      facultyId: row.faculty_id,
+      facultyName: row.faculty_name,
+      status: row.status as StudentStatus,
+      admissionYear: row.admission_year,
+      isArchived: row.is_archived,
+      birthDate: row.birth_date,
+      phone: row.phone,
+      email: row.email,
+      archivedAt: row.archived_at,
+      lastName: row.last_name,
+      firstName: row.first_name,
+      middleName: row.middle_name,
+    },
+    gpa: num(row.gpa),
+    performance: performance.map((p) => ({
+      courseId: p.course_id,
+      subjectName: p.subject_name,
+      avgGrade: num(p.avg_grade),
+      attendancePercent: num(p.attendance_percent),
+      finalGrade: num(p.final_grade),
+    })),
+    debts: debts.map((d) => ({ subjectName: d.subject_name, reason: d.reason as StudentCard["debts"][number]["reason"] })),
+    history: history.map((h) => ({
+      at: h.at,
+      kind: h.kind,
+      text:
+        h.kind === "status"
+          ? `Статус: ${h.text.split(" > ").map(statusLabel).join(" → ")}`
+          : h.kind === "group"
+            ? `Перевод: ${h.text.replace(" > ", " → ")}`
+            : h.text === "archived"
+              ? "Отправлен в архив"
+              : "Восстановлен из архива",
     })),
   };
 }

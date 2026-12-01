@@ -119,10 +119,14 @@ async function StudentsContent({ searchParams }: { searchParams: Promise<SP> }) 
         rows={rows.map((s) => ({
           id: s.id,
           cells: {
-            // Ссылка на карточку /admin/students/[id] появится вместе с самой карточкой (Task 9).
             name: (
               <div className="min-w-0 py-1.5 whitespace-normal">
-                <span className="font-medium">{s.fullName}</span>
+                <Link
+                  href={`/admin/students/${s.id}`}
+                  className="font-medium underline-offset-4 hover:underline focus-visible:underline"
+                >
+                  {s.fullName}
+                </Link>
                 <p className="text-xs text-muted-foreground sm:hidden">{s.cardNo}</p>
                 <p className="text-xs text-muted-foreground md:hidden">{s.groupName}</p>
               </div>

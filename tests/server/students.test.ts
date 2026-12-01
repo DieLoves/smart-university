@@ -4,7 +4,15 @@ import { prisma, type Actor } from "@/server/db";
 import { listStudents, studentsPageSql } from "@/server/students/queries";
 import { STUDENT_STATUSES, studentSchema } from "@/server/students/schemas";
 import { saveStudent } from "@/server/students/service";
-import { saveStudentAction } from "@/server/students/actions";
+import {
+  archiveStudentAction,
+  restoreStudentAction,
+  saveStudentAction,
+  setStudentStatusAction,
+  transferStudentAction,
+} from "@/server/students/actions";
+import { getStudentCard } from "@/server/students/queries";
+import { archiveStudent, restoreStudent, setStudentStatus, transferStudent } from "@/server/students/service";
 import { revalidatePath } from "next/cache";
 import { PAGE_SIZE } from "@/lib/search-params";
 import { ownerPool } from "../db/client";
@@ -260,5 +268,130 @@ describe("student writes", () => {
 
   it("a teacher cannot save a student", async () => {
     await expect(saveStudent(teacher, input({ cardNo: `T-${tag}-1`, email: `t.${low}@students.test` }))).rejects.toThrow();
+  });
+});
+
+describe("student card", () => {
+  // The factory world has 3 students; the tests below use the 3rd one so the list tests stay intact
+  // (everything is restored/returned at the end of each test).
+  const sid = () => w.students[2].id;
+  const enrollmentStatuses = async (id: number) =>
+    (await prisma.enrollment.findMany({ where: { studentId: id } })).map((e) => e.status);
+
+  it("getStudentCard of unknown id is null", async () => {
+    expect(await getStudentCard(2147483000)).toBeNull();
+  });
+
+  it("getStudentCard returns card, gpa, performance, debts and history", async () => {
+    const c = await getStudentCard(sid());
+    expect(c).not.toBeNull();
+    expect(c!.card).toMatchObject({
+      studentId: sid(),
+      fullName: `Студентов-3-${wtag} Студент`,
+      cardNo: `C-${wtag}-3`,
+      groupId: w.group.id,
+      groupName,
+      status: "studying",
+      isArchived: false,
+      archivedAt: null,
+    });
+    expect(c!.card.birthDate).toBeInstanceOf(Date);
+    expect(typeof c!.card.phone).toBe("string");
+    expect(typeof c!.card.email).toBe("string");
+    expect(c!.gpa).toBeNull();
+    expect(c!.performance.map((p) => p.courseId)).toEqual([w.course.id]);
+    expect(c!.debts).toEqual([]);
+    expect(c!.history).toEqual([]);
+  });
+
+  it("archive then restore returns student and enrollments", async () => {
+    expect(await enrollmentStatuses(sid())).toEqual(["active"]);
+    await archiveStudent(admin, sid());
+    expect(await enrollmentStatuses(sid())).toEqual(["archived"]);
+    const archived = await getStudentCard(sid());
+    expect(archived!.card.isArchived).toBe(true);
+    expect(archived!.card.archivedAt).toBeInstanceOf(Date);
+    expect(archived!.history[0]).toMatchObject({ kind: "archive", text: "Отправлен в архив" });
+
+    await restoreStudent(admin, sid());
+    expect(await enrollmentStatuses(sid())).toEqual(["active"]);
+    const back = await getStudentCard(sid());
+    expect(back!.card).toMatchObject({ isArchived: false, archivedAt: null });
+    expect(back!.history.slice(0, 2).map((h) => h.text)).toEqual(["Восстановлен из архива", "Отправлен в архив"]);
+  });
+
+  it("transfer moves to new group and history shows it", async () => {
+    const other = await prisma.group.findUniqueOrThrow({ where: { id: w.otherGroup.id } });
+    await transferStudent(admin, sid(), w.otherGroup.id);
+    const moved = await getStudentCard(sid());
+    expect(moved!.card).toMatchObject({ groupId: w.otherGroup.id, groupName: other.name });
+    expect(moved!.history[0]).toMatchObject({ kind: "group", text: `Перевод: ${groupName} → ${other.name}` });
+    expect(moved!.history[0].at).toBeInstanceOf(Date);
+
+    await transferStudent(admin, sid(), w.group.id);
+    const back = await getStudentCard(sid());
+    expect(back!.card.groupId).toBe(w.group.id);
+    expect(back!.history.filter((h) => h.kind === "group")).toHaveLength(2);
+    expect(back!.history[0].text).toBe(`Перевод: ${other.name} → ${groupName}`);
+    expect(await enrollmentStatuses(sid())).toContain("active");
+  });
+
+  it("transfer into same group shows the SU_SAME_GROUP text", async () => {
+    const res = await transferStudentAction({}, form({ id: sid(), groupId: w.group.id }));
+    expect(res).toEqual({ ok: false, message: "студент уже состоит в этой группе" });
+    await expect(transferStudent(admin, sid(), w.group.id)).rejects.toThrow(/SU_SAME_GROUP/);
+  });
+
+  it("transfer of archived student shows the SU_FORBIDDEN text", async () => {
+    await archiveStudent(admin, sid());
+    try {
+      const res = await transferStudentAction({}, form({ id: sid(), groupId: w.otherGroup.id }));
+      expect(res).toEqual({ ok: false, message: "студент в архиве, сначала восстановите студента" });
+    } finally {
+      await restoreStudent(admin, sid());
+    }
+  });
+
+  it("status change writes history", async () => {
+    await setStudentStatus(admin, sid(), "academic_leave");
+    const c = await getStudentCard(sid());
+    expect(c!.card.status).toBe("academic_leave");
+    expect(c!.history[0]).toMatchObject({ kind: "status", text: "Статус: Учится → Академ. отпуск" });
+    await setStudentStatus(admin, sid(), "studying");
+    expect((await getStudentCard(sid()))!.history[0].text).toBe("Статус: Академ. отпуск → Учится");
+  });
+
+  it("status change of archived student refused", async () => {
+    await archiveStudent(admin, sid());
+    try {
+      await expect(setStudentStatus(admin, sid(), "expelled")).rejects.toThrow("Сначала восстановите студента");
+      const res = await setStudentStatusAction({}, form({ id: sid(), status: "expelled" }));
+      expect(res).toEqual({ ok: false, message: "Сначала восстановите студента" });
+      expect((await getStudentCard(sid()))!.card.status).toBe("studying");
+    } finally {
+      await restoreStudent(admin, sid());
+    }
+  });
+
+  it("actions return success messages and revalidate", async () => {
+    expect(await archiveStudentAction({}, form({ id: sid() }))).toEqual({ ok: true, message: "Студент отправлен в архив" });
+    expect(await restoreStudentAction({}, form({ id: sid() }))).toEqual({ ok: true, message: "Студент восстановлен" });
+    expect(await transferStudentAction({}, form({ id: sid(), groupId: w.otherGroup.id }))).toEqual({ ok: true, message: "Студент переведён" });
+    expect(await transferStudentAction({}, form({ id: sid(), groupId: w.group.id }))).toEqual({ ok: true, message: "Студент переведён" });
+    expect(await setStudentStatusAction({}, form({ id: sid(), status: "graduated" }))).toEqual({ ok: true, message: "Статус изменён" });
+    expect(await setStudentStatusAction({}, form({ id: sid(), status: "studying" }))).toEqual({ ok: true, message: "Статус изменён" });
+    expect(revalidatePath).toHaveBeenCalledWith(`/admin/students/${sid()}`);
+    expect(revalidatePath).toHaveBeenCalledWith("/admin/students");
+    const bad = await setStudentStatusAction({}, form({ id: sid(), status: "wizard" }));
+    expect(bad.ok).toBe(false);
+    expect(bad.fieldErrors).toHaveProperty("status");
+    const noGroup = await transferStudentAction({}, form({ id: sid() }));
+    expect(noGroup.fieldErrors).toHaveProperty("groupId");
+  });
+
+  it("a teacher cannot archive, restore or transfer", async () => {
+    await expect(archiveStudent(teacher, sid())).rejects.toThrow(/SU_FORBIDDEN/);
+    await expect(restoreStudent(teacher, sid())).rejects.toThrow(/SU_FORBIDDEN/);
+    await expect(transferStudent(teacher, sid(), w.otherGroup.id)).rejects.toThrow(/SU_FORBIDDEN/);
   });
 });

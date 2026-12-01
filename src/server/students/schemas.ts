@@ -80,3 +80,19 @@ export const studentSchema = z
   );
 
 export type StudentInput = z.output<typeof studentSchema>;
+
+// Действия карточки: поля скрытые, приходят из FormData строками.
+const requiredId = (message: string) => z.coerce.number({ error: message }).int(message).positive(message);
+
+/** Архив и восстановление ждут только id студента. */
+export const studentIdSchema = z.object({ id: requiredId("Не выбран студент") });
+
+export const transferSchema = z.object({
+  id: requiredId("Не выбран студент"),
+  groupId: z.preprocess(blankToUndefined, requiredId("Выберите группу")),
+});
+
+export const studentStatusSchema = z.object({
+  id: requiredId("Не выбран студент"),
+  status: z.enum(Object.keys(STUDENT_STATUSES) as [StudentStatus, ...StudentStatus[]], { error: "Выберите статус" }),
+});

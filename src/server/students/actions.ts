@@ -3,8 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { adminAction } from "@/server/admin-action";
 import type { FormState } from "@/server/forms";
-import { studentSchema } from "./schemas";
-import { saveStudent } from "./service";
+import { studentIdSchema, studentSchema, studentStatusSchema, transferSchema } from "./schemas";
+import { archiveStudent, restoreStudent, saveStudent, setStudentStatus, transferStudent } from "./service";
 
 // Для useActionState: (prev, formData) => FormState. Без id запись создаётся, с id — изменяется.
 
@@ -21,5 +21,60 @@ export async function saveStudentAction(_prev: FormState, formData: FormData): P
     success: "Студент сохранён",
     unique: { students_card_no_key: { field: "cardNo", message: "Студент с таким номером студбилета уже есть" } },
     revalidate: ["/admin/students"],
+  });
+}
+
+// Действия карточки студента: скрытое поле id (и groupId / status). Карточка и список обновляются сами.
+const cardPaths = (id: number) => ["/admin/students", `/admin/students/${id}`];
+
+export async function archiveStudentAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  return adminAction({
+    schema: studentIdSchema,
+    formData,
+    run: async (actor, { id }) => {
+      await archiveStudent(actor, id);
+      cardPaths(id).forEach((p) => revalidatePath(p));
+    },
+    success: "Студент отправлен в архив",
+    revalidate: [],
+  });
+}
+
+export async function restoreStudentAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  return adminAction({
+    schema: studentIdSchema,
+    formData,
+    run: async (actor, { id }) => {
+      await restoreStudent(actor, id);
+      cardPaths(id).forEach((p) => revalidatePath(p));
+    },
+    success: "Студент восстановлен",
+    revalidate: [],
+  });
+}
+
+export async function transferStudentAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  return adminAction({
+    schema: transferSchema,
+    formData,
+    run: async (actor, { id, groupId }) => {
+      await transferStudent(actor, id, groupId);
+      cardPaths(id).forEach((p) => revalidatePath(p));
+    },
+    success: "Студент переведён",
+    revalidate: [],
+  });
+}
+
+export async function setStudentStatusAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  return adminAction({
+    schema: studentStatusSchema,
+    formData,
+    run: async (actor, { id, status }) => {
+      await setStudentStatus(actor, id, status);
+      cardPaths(id).forEach((p) => revalidatePath(p));
+    },
+    success: "Статус изменён",
+    revalidate: [],
   });
 }
