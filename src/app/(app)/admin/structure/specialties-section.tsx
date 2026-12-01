@@ -1,4 +1,3 @@
-import { } from "lucide-react";
 import type { FacultyNode } from "@/server/structure/queries";
 import { EmptyState } from "@/components/common/empty-state";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
