@@ -16,7 +16,16 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 export type FilterOption = { value: string; label: string };
-export type Filter = { key: string; label: string; options: FilterOption[] };
+export type Filter = {
+  key: string;
+  label: string;
+  options: FilterOption[];
+  /**
+   * Значение по умолчанию (например, текущий семестр): пункта «все» нет, а выбор этого значения
+   * убирает параметр из URL, как и при его отсутствии.
+   */
+  defaultValue?: string;
+};
 
 type FilterBarProps = {
   /** Поле поиска пишет в параметр q. Не передали — поиска нет. */
@@ -92,13 +101,16 @@ export function FilterBar({ search, filters }: FilterBarProps) {
 
       {filters.map((filter) => {
         // Первый пункт — «все»: его значение "" убирает параметр из URL.
-        const items = [{ value: "", label: `${filter.label}: все` }, ...filter.options];
+        const items =
+          filter.defaultValue === undefined
+            ? [{ value: "", label: `${filter.label}: все` }, ...filter.options]
+            : filter.options;
         return (
           <Select
             key={filter.key}
             items={items}
-            value={searchParams.get(filter.key) ?? ""}
-            onValueChange={(value) => apply({ [filter.key]: value }, "push")}
+            value={searchParams.get(filter.key) ?? filter.defaultValue ?? ""}
+            onValueChange={(value) => apply({ [filter.key]: value === filter.defaultValue ? "" : value }, "push")}
           >
             <SelectTrigger aria-label={filter.label} className="h-9 w-full bg-card sm:w-auto sm:min-w-44">
               <SelectValue />
