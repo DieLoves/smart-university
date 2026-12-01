@@ -68,6 +68,8 @@ test("admin assigns a subject to a group, sees enrolled students and deletes the
 
   // The first subject the group does not have yet (and, separately, one it already has: duplicate).
   await dialog.getByRole("combobox", { name: "Дисциплина" }).click();
+  // allInnerTexts() does not wait: read the list only after the popup has rendered its options.
+  await expect(page.getByRole("option").first()).toBeVisible();
   const names = (await page.getByRole("option").allInnerTexts()).map((t) => t.trim());
   await page.keyboard.press("Escape");
   const taken = names.find((n) => existing.has(n));

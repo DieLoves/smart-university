@@ -16,7 +16,9 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? "github" : "list",
-  timeout: 60_000,
+  // next dev компилирует каждый маршрут при первом заходе (до ~40 с на тяжёлых страницах админки),
+  // поэтому первый тест маршрута медленнее остальных: запас по времени, а не повторы.
+  timeout: 120_000,
   expect: { timeout: 15_000 },
   use: {
     baseURL,
