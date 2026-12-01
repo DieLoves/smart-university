@@ -1,0 +1,264 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Prisma } from "@/generated/prisma/client";
+import { prisma, type Actor } from "@/server/db";
+import { listStudents, studentsPageSql } from "@/server/students/queries";
+import { STUDENT_STATUSES, studentSchema } from "@/server/students/schemas";
+import { saveStudent } from "@/server/students/service";
+import { saveStudentAction } from "@/server/students/actions";
+import { revalidatePath } from "next/cache";
+import { PAGE_SIZE } from "@/lib/search-params";
+import { ownerPool } from "../db/client";
+import { FACTORY_ADMIN_EMAIL, makeWorld, removeWorlds, type World } from "../db/factory";
+
+vi.mock("server-only", () => ({}));
+const session = vi.hoisted(() => ({ userId: 0 }));
+vi.mock("@/server/auth/session", () => ({ requireRole: async () => ({ id: session.userId }) }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+
+const tag = Math.random().toString(36).slice(2, 8).toUpperCase();
+const low = tag.toLowerCase();
+let admin: Actor;
+let teacher: Actor;
+let w: World;
+let groupName = "";
+let facultyId = 0;
+let facultyName = "";
+// Tag of the factory world (differs from `tag`): its students are named «Студентов-N-<wtag>».
+let wtag = "";
+
+beforeAll(async () => {
+  const u = await prisma.user.findUniqueOrThrow({ where: { email: FACTORY_ADMIN_EMAIL } });
+  admin = { userId: u.id, role: "admin" };
+  session.userId = u.id;
+
+  const c = await ownerPool.connect();
+  try {
+    await c.query("BEGIN");
+    w = await makeWorld(c);
+    // 27 more students in the other group: more than one page.
+    await c.query(
+      `INSERT INTO students (group_id, last_name, first_name, birth_date, phone, email, card_no, admission_year)
+       SELECT $1, 'Пагин' || $2 || lpad(i::text, 2, '0'), 'Тест', DATE '2005-05-05', '+77020000001',
+              'p' || i || '.' || $2 || '@students.test', 'PG-' || $2 || '-' || i, 2026
+         FROM generate_series(1, 27) AS i`,
+      [w.otherGroup.id, tag],
+    );
+    await c.query("COMMIT");
+  } catch (e) {
+    await c.query("ROLLBACK");
+    throw e;
+  } finally {
+    c.release();
+  }
+  teacher = { userId: w.teacher.userId, role: "teacher" };
+  const g = await prisma.group.findUniqueOrThrow({
+    where: { id: w.group.id },
+    select: { name: true, specialty: { select: { facultyId: true, faculty: { select: { name: true } } } } },
+  });
+  groupName = g.name;
+  const first = await prisma.student.findUniqueOrThrow({ where: { id: w.students[0].id }, select: { cardNo: true } });
+  wtag = first.cardNo.split("-")[1];
+  facultyId = g.specialty.facultyId;
+  facultyName = g.specialty.faculty.name;
+});
+
+afterAll(async () => {
+  const c = await ownerPool.connect();
+  try {
+    await c.query("BEGIN");
+    const extra = `%${tag}%`;
+    await c.query("DELETE FROM enrollments WHERE student_id IN (SELECT id FROM students WHERE card_no LIKE $1 OR last_name LIKE $1)", [extra]);
+    await c.query("DELETE FROM student_status_history WHERE student_id IN (SELECT id FROM students WHERE card_no LIKE $1 OR last_name LIKE $1)", [extra]);
+    await c.query("DELETE FROM students WHERE card_no LIKE $1 OR last_name LIKE $1", [extra]);
+    await removeWorlds(c, [w]);
+    await c.query("COMMIT");
+  } finally {
+    c.release();
+  }
+  await prisma.$disconnect();
+});
+
+const form = (fields: Record<string, string | number | undefined>) => {
+  const fd = new FormData();
+  for (const [k, v] of Object.entries(fields)) if (v !== undefined) fd.set(k, String(v));
+  return fd;
+};
+
+const base = { archived: false, page: 1 } as const;
+const idsOf = (r: { rows: { id: number }[] }) => r.rows.map((x) => x.id).sort((a, b) => a - b);
+const worldIds = () => w.students.map((s) => s.id).sort((a, b) => a - b);
+
+const input = (over: Partial<Parameters<typeof saveStudent>[1]> = {}) => ({
+  lastName: `Новиков${tag}`,
+  firstName: "Пётр",
+  middleName: "Иванович",
+  birthDate: new Date("2006-03-04"),
+  phone: "+77015550000",
+  email: `nov.${low}@students.test`,
+  cardNo: `N-${tag}-1`,
+  groupId: w.group.id,
+  admissionYear: 2026,
+  ...over,
+});
+
+describe("students list", () => {
+  it('search "  иванов " finds Иванов: case and spaces do not matter', async () => {
+    const res = await listStudents({ ...base, q: `  СТУДЕНТОВ-1-${wtag.toLowerCase()} ` });
+    expect(res.total).toBe(1);
+    expect(res.rows[0]).toMatchObject({
+      id: w.students[0].id,
+      fullName: `Студентов-1-${wtag} Студент`,
+      cardNo: `C-${wtag}-1`,
+      groupName,
+      status: "studying",
+      isArchived: false,
+    });
+    expect(res.rows[0].facultyName).toBe(facultyName);
+  });
+
+  it("search by full name with spaces matches the trigram expression", async () => {
+    const res = await listStudents({ ...base, q: `студентов-2-${wtag.toLowerCase()} студент` });
+    expect(idsOf(res)).toEqual([w.students[1].id]);
+  });
+
+  it("search by card number", async () => {
+    const res = await listStudents({ ...base, q: `c-${wtag.toLowerCase()}-3` });
+    expect(idsOf(res)).toEqual([w.students[2].id]);
+  });
+
+  it("LIKE wildcards in the query are literal", async () => {
+    expect((await listStudents({ ...base, q: "%" })).total).toBe(0);
+    expect((await listStudents({ ...base, q: "_" })).total).toBe(0);
+  });
+
+  it("filter by group and status", async () => {
+    await ownerPool.query("UPDATE students SET status = 'academic_leave' WHERE id = $1", [w.students[0].id]);
+    expect(idsOf(await listStudents({ ...base, groupId: w.group.id }))).toEqual(worldIds());
+    expect(idsOf(await listStudents({ ...base, groupId: w.group.id, status: "academic_leave" }))).toEqual([
+      w.students[0].id,
+    ]);
+    expect((await listStudents({ ...base, groupId: w.group.id, status: "expelled" })).total).toBe(0);
+    // Faculty filter: both groups of the world.
+    expect((await listStudents({ ...base, facultyId })).total).toBe(3 + 27);
+    // The group of another faculty gives nothing.
+    expect((await listStudents({ ...base, facultyId: facultyId + 1_000_000, groupId: w.group.id })).total).toBe(0);
+  });
+
+  it("archived flag switches lists", async () => {
+    await ownerPool.query("UPDATE students SET archived_at = now() WHERE id = $1", [w.students[1].id]);
+    const q = `-${wtag.toLowerCase()}`;
+    const live = await listStudents({ ...base, q, groupId: w.group.id });
+    const archived = await listStudents({ ...base, q, groupId: w.group.id, archived: true });
+    expect(idsOf(live)).toEqual([w.students[0].id, w.students[2].id].sort((a, b) => a - b));
+    expect(archived.rows.map((r) => [r.id, r.isArchived])).toEqual([[w.students[1].id, true]]);
+  });
+
+  it("sorts by surname and pages by PAGE_SIZE", async () => {
+    const first = await listStudents({ ...base, q: `Пагин${tag}` });
+    expect(first.total).toBe(27);
+    expect(first.rows).toHaveLength(PAGE_SIZE);
+    const names = first.rows.map((r) => r.fullName);
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, "ru")));
+    const second = await listStudents({ ...base, q: `Пагин${tag}`, page: 2 });
+    expect(second.rows).toHaveLength(2);
+    expect(second.page).toBe(2);
+  });
+
+  it("page beyond the end returns the last page", async () => {
+    const res = await listStudents({ ...base, q: `Пагин${tag}`, page: 9999 });
+    expect(res.page).toBe(2);
+    expect(res.rows).toHaveLength(2);
+    const empty = await listStudents({ ...base, q: `нет-такого-${low}`, page: 5 });
+    expect(empty).toMatchObject({ rows: [], total: 0, page: 1 });
+  });
+
+  it("query plan uses students_fio_trgm_idx", async () => {
+    const sql = studentsPageSql({ ...base, q: "иван" }, 1);
+    const plan = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SET LOCAL enable_seqscan = off`;
+      // On a tiny table the planner would otherwise walk students_pkey to the sort order instead of the GIN index.
+      await tx.$executeRaw`SET LOCAL enable_indexscan = off`;
+      return tx.$queryRaw<{ "QUERY PLAN": string }[]>(Prisma.sql`EXPLAIN ${sql}`);
+    });
+    expect(plan.map((r) => r["QUERY PLAN"]).join("\n")).toContain("students_fio_trgm_idx");
+  });
+});
+
+describe("student writes", () => {
+  it("studentSchema: trims, dates, year and group", () => {
+    const ok = studentSchema.parse({
+      lastName: "  Ли ",
+      firstName: "Анна",
+      middleName: " ",
+      birthDate: "2005-02-28",
+      phone: "+77010000000",
+      email: "A@B.KZ",
+      cardNo: " X-1 ",
+      groupId: "5",
+      admissionYear: "2024",
+    });
+    expect(ok).toMatchObject({ lastName: "Ли", middleName: undefined, cardNo: "X-1", groupId: 5, admissionYear: 2024, email: "a@b.kz" });
+    expect(ok.birthDate.toISOString()).toBe("2005-02-28T00:00:00.000Z");
+
+    const base2 = { lastName: "А", firstName: "Б", phone: "1", email: "a@b.kz", cardNo: "1", groupId: "1", admissionYear: "2024" };
+    const today = new Date().toISOString().slice(0, 10);
+    expect(studentSchema.safeParse({ ...base2, birthDate: today }).success).toBe(false);
+    expect(studentSchema.safeParse({ ...base2, birthDate: "2005-02-31" }).success).toBe(false);
+    expect(studentSchema.safeParse({ ...base2, birthDate: "" }).success).toBe(false);
+    expect(studentSchema.safeParse({ ...base2, birthDate: "2005-01-01", admissionYear: "" }).success).toBe(false);
+    // The group is required only when creating.
+    const noGroup = { ...base2, birthDate: "2005-01-01", groupId: "" };
+    expect(studentSchema.safeParse(noGroup).error?.issues[0].path).toEqual(["groupId"]);
+    expect(studentSchema.safeParse({ ...noGroup, id: "7" }).success).toBe(true);
+  });
+
+  it("STUDENT_STATUSES lists the four statuses", () => {
+    expect(Object.keys(STUDENT_STATUSES)).toEqual(["studying", "academic_leave", "expelled", "graduated"]);
+  });
+
+  it("action creates a student with status studying", async () => {
+    const ok = await saveStudentAction(
+      {},
+      form({
+        lastName: `Создан${tag}`, firstName: "Иван", middleName: "", birthDate: "2006-03-04", phone: "+77015550000",
+        email: `c.${low}@students.test`, cardNo: `A-${tag}-1`, groupId: w.group.id, admissionYear: 2026,
+      }),
+    );
+    expect(ok).toEqual({ ok: true, message: "Студент добавлен" });
+    const s = await prisma.student.findUniqueOrThrow({ where: { cardNo: `A-${tag}-1` } });
+    expect(s).toMatchObject({ status: "studying", middleName: null, groupId: w.group.id, archivedAt: null });
+    expect(revalidatePath).toHaveBeenCalledWith("/admin/students");
+  });
+
+  it("action validates the form", async () => {
+    const bad = await saveStudentAction({}, form({ lastName: "", birthDate: "2999-01-01" }));
+    expect(bad.ok).toBe(false);
+    expect(Object.keys(bad.fieldErrors!)).toEqual(
+      expect.arrayContaining(["lastName", "firstName", "birthDate", "phone", "email", "cardNo", "groupId", "admissionYear"]),
+    );
+  });
+
+  it("duplicate card_no goes under the cardNo field", async () => {
+    const res = await saveStudentAction(
+      {},
+      form({
+        lastName: "Дубль", firstName: "Иван", birthDate: "2006-03-04", phone: "+77015550000",
+        email: `d.${low}@students.test`, cardNo: `C-${wtag}-1`, groupId: w.group.id, admissionYear: 2026,
+      }),
+    );
+    expect(res).toEqual({ ok: false, fieldErrors: { cardNo: ["Студент с таким номером студбилета уже есть"] } });
+  });
+
+  it("update ignores groupId", async () => {
+    await saveStudent(admin, input({ cardNo: `U-${tag}-1`, email: `u.${low}@students.test` }));
+    const s = await prisma.student.findUniqueOrThrow({ where: { cardNo: `U-${tag}-1` } });
+    // groupId of another group would be rejected by trg_student_protected_fields if it were sent.
+    await saveStudent(admin, { ...input({ cardNo: `U-${tag}-1`, email: `u.${low}@students.test` }), id: s.id, groupId: w.otherGroup.id, firstName: "Алексей" });
+    const after = await prisma.student.findUniqueOrThrow({ where: { id: s.id } });
+    expect(after).toMatchObject({ firstName: "Алексей", groupId: w.group.id, archivedAt: null });
+  });
+
+  it("a teacher cannot save a student", async () => {
+    await expect(saveStudent(teacher, input({ cardNo: `T-${tag}-1`, email: `t.${low}@students.test` }))).rejects.toThrow();
+  });
+});
