@@ -37,7 +37,7 @@ export const navConfig: Record<RoleCode, NavItem[]> = {
     { href: "/admin", label: "Обзор", icon: LayoutDashboard },
     { href: "/admin/users", label: "Пользователи", icon: UserCheck, soon: true },
     { href: "/admin/students", label: "Студенты", icon: GraduationCap, soon: true },
-    { href: "/admin/teachers", label: "Преподаватели", icon: Presentation, soon: true },
+    { href: "/admin/teachers", label: "Преподаватели", icon: Presentation },
     { href: "/admin/structure", label: "Структура", icon: Network, taskId: "F04" },
     { href: "/admin/curricula", label: "Дисциплины и планы", icon: BookOpen, taskId: "F09" },
     { href: "/admin/assignments", label: "Назначения", icon: Link2, soon: true },
