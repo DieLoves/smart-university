@@ -67,10 +67,11 @@ export function SpecialtiesSection({ faculties }: { faculties: FacultyNode[] }) 
                                   key={g.id}
                                   className="flex items-center gap-0.5 rounded-full bg-secondary py-0.5 pr-1 pl-3 text-sm text-secondary-foreground"
                                 >
-                                  <span className="tabular-nums">
-                                    {g.name}
-                                    <span aria-hidden> · {g.studentsCount}</span>
-                                    <span className="sr-only">, студентов: {g.studentsCount}</span>
+                                  <span aria-hidden className="tabular-nums">
+                                    {g.name} · {g.studentsCount}
+                                  </span>
+                                  <span className="sr-only">
+                                    {g.name}, студентов: {g.studentsCount}
                                   </span>
                                   <GroupDialog specialties={specialtyOptions} specialtyId={s.id} group={group} />
                                   <DeleteGroupButton group={group} />
