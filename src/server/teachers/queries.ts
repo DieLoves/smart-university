@@ -118,8 +118,6 @@ type LoadRow = {
 
 /** Карточка преподавателя; null — такого id нет. */
 export async function getTeacher(id: number): Promise<TeacherCard | null> {
-  if (!Number.isSafeInteger(id) || id <= 0 || id > 2_147_483_647) return null;
-
   const t = await prisma.teacher.findUnique({
     where: { id },
     select: {

@@ -4,6 +4,8 @@
  * «?page=abc» — первая страница, «?group=7x» — без фильтра по группе.
  */
 
+import { INT4_MAX } from "@/lib/ids";
+
 /** Что приходит странице в `searchParams` (после await). */
 export type SP = Record<string, string | string[] | undefined>;
 
@@ -24,7 +26,7 @@ export function spInt(sp: SP, key: string): number | undefined {
   const value = spString(sp, key);
   if (!value || !/^\d+$/.test(value)) return undefined;
   const n = Number(value);
-  return Number.isSafeInteger(n) && n > 0 ? n : undefined;
+  return Number.isSafeInteger(n) && n > 0 && n <= INT4_MAX ? n : undefined;
 }
 
 /** Номер страницы: 1, если параметра нет или он не годится. */

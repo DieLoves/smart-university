@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { INT4_MAX } from "@/lib/ids";
 
 // Поля приходят из FormData строками. Пустая строка (новый объект без id, невыбранный список,
 // пустое поле года) значит «не указано», а не 0 — иначе z.coerce.number() превратил бы её в ноль.
@@ -9,10 +10,10 @@ const requiredInt = (message: string) =>
   z.preprocess(blankToUndefined, z.coerce.number({ error: message }).int(message));
 
 /** id записи из скрытого поля или списка: целое больше нуля. */
-const requiredId = (message: string) => requiredInt(message).pipe(z.number().positive(message));
+const requiredId = (message: string) => requiredInt(message).pipe(z.number().positive(message).max(INT4_MAX, message));
 
 /** id в форме «создать или изменить»: нет id — создаём, есть — изменяем. */
-const optionalId = z.preprocess(blankToUndefined, z.coerce.number().int().positive().optional());
+const optionalId = z.preprocess(blankToUndefined, z.coerce.number().int().positive().max(INT4_MAX).optional());
 
 const text = (max: number, empty: string, long: string) => z.string().trim().min(1, empty).max(max, long);
 

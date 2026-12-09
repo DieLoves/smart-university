@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { INT4_MAX } from "@/lib/ids";
 
 /** Статусы студента (CHECK students_status_check в БД) и их подписи для интерфейса. */
 export const STUDENT_STATUSES = {
@@ -16,7 +17,7 @@ export const isStudentStatus = (v: string | undefined): v is StudentStatus =>
 // Поля приходят из FormData строками. Пустая строка значит «не указано».
 const blankToUndefined = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
 
-const optionalId = z.preprocess(blankToUndefined, z.coerce.number().int().positive().optional());
+const optionalId = z.preprocess(blankToUndefined, z.coerce.number().int().positive().max(INT4_MAX).optional());
 
 const text = (max: number, empty: string, long: string) => z.string().trim().min(1, empty).max(max, long);
 
@@ -82,7 +83,7 @@ export const studentSchema = z
 export type StudentInput = z.output<typeof studentSchema>;
 
 // Действия карточки: поля скрытые, приходят из FormData строками.
-const requiredId = (message: string) => z.coerce.number({ error: message }).int(message).positive(message);
+const requiredId = (message: string) => z.coerce.number({ error: message }).int(message).positive(message).max(INT4_MAX, message);
 
 /** Архив и восстановление ждут только id студента. */
 export const studentIdSchema = z.object({ id: requiredId("Не выбран студент") });

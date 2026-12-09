@@ -104,6 +104,11 @@ describe("search params", () => {
     expect(spInt({ group: "7x" }, "group")).toBeUndefined();
     expect(spInt({ group: "7" }, "group")).toBe(7);
     expect(spInt({ group: "0" }, "group")).toBeUndefined();
+    // за пределами int4 PostgreSQL падает с 22003, поэтому такой id — «не указан»
+    expect(spInt({ group: "2147483647" }, "group")).toBe(2147483647);
+    expect(spInt({ group: "2147483648" }, "group")).toBeUndefined();
+    expect(spInt({ group: "3000000000" }, "group")).toBeUndefined();
+    expect(spPage({ page: "3000000000" })).toBe(1);
     expect(spString({ q: "  иванов " }, "q")).toBe("иванов");
     expect(spString({ q: "   " }, "q")).toBeUndefined();
     expect(spString({ q: ["a", "b"] }, "q")).toBe("a");
