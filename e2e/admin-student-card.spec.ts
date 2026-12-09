@@ -1,16 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
+import { loginAsAdmin } from "./helpers";
 
 // /admin/students/[id] (assignment F02): tabs, transfer, status, archive and restore of the demo student
 // SU-2026-10001. The test leaves him as it found him: same group, same status, not archived
 // (the finally block puts everything back even when an assertion fails halfway).
-
-async function loginAsAdmin(page: Page) {
-  await page.goto("/login");
-  await page.getByLabel("E-mail").fill("admin@smartuni.local");
-  await page.getByLabel("Пароль").fill("demo12345");
-  await page.getByRole("button", { name: "Войти" }).click();
-  await expect(page).toHaveURL(/\/admin$/);
-}
 
 const toast = (page: Page, text: string) => page.locator("[data-sonner-toast]").filter({ hasText: text });
 
@@ -21,8 +14,8 @@ async function openCard(page: Page) {
   const row = page.getByRole("row").nth(1);
   await expect(row).toContainText(CARD_NO);
   await row.getByRole("link").click();
-  await expect(page).toHaveURL(/\/admin\/students\/\d+$/, { timeout: 60_000 });
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 60_000 });
+  await expect(page).toHaveURL(/\/admin\/students\/\d+$/);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 }
 
 // Next keeps the previous route (the list) hidden in the DOM, so scope to the card's own header.
@@ -40,7 +33,7 @@ async function transferTo(page: Page, groupName: string) {
   await dialog.getByRole("combobox", { name: "Новая группа" }).click();
   await page.getByRole("option", { name: groupName, exact: true }).click();
   await dialog.getByRole("button", { name: "Перевести" }).click();
-  await expect(dialog).toBeHidden({ timeout: 60_000 });
+  await expect(dialog).toBeHidden();
 }
 
 test("admin walks the student card: tabs, transfer there and back, status, archive and restore", async ({ page }) => {
@@ -87,8 +80,8 @@ test("admin walks the student card: tabs, transfer there and back, status, archi
     const otherGroup = names[0];
     await options.first().click();
     await dialog.getByRole("button", { name: "Перевести" }).click();
-    await expect(dialog).toBeHidden({ timeout: 60_000 });
-    await expect(toast(page, "Студент переведён")).toBeVisible({ timeout: 60_000 });
+    await expect(dialog).toBeHidden();
+    await expect(toast(page, "Студент переведён")).toBeVisible();
     await expect(cardHeader(page).getByText(`Группа ${otherGroup}`, { exact: true })).toBeVisible();
 
     // ...and back.
@@ -103,26 +96,26 @@ test("admin walks the student card: tabs, transfer there and back, status, archi
     await dialog.getByRole("combobox", { name: "Статус" }).click();
     await page.getByRole("option", { name: "Академ. отпуск", exact: true }).click();
     await dialog.getByRole("button", { name: "Сохранить" }).click();
-    await expect(dialog).toBeHidden({ timeout: 60_000 });
-    await expect(toast(page, "Статус изменён")).toBeVisible({ timeout: 60_000 });
+    await expect(dialog).toBeHidden();
+    await expect(toast(page, "Статус изменён")).toBeVisible();
     await expect(cardHeader(page).getByText("Академ. отпуск", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Изменить статус" }).click();
     dialog = page.getByRole("dialog", { name: "Изменить статус" });
     await dialog.getByRole("combobox", { name: "Статус" }).click();
     await page.getByRole("option", { name: "Учится", exact: true }).click();
     await dialog.getByRole("button", { name: "Сохранить" }).click();
-    await expect(dialog).toBeHidden({ timeout: 60_000 });
+    await expect(dialog).toBeHidden();
     await expect(cardHeader(page).getByText("Учится", { exact: true })).toBeVisible();
 
     // Archive: the first archive revalidates routes that are not compiled yet in dev, hence the longer wait. Asks for confirmation; Cancel changes nothing; then only «Восстановить» remains.
     await page.getByRole("button", { name: "В архив" }).click();
     const confirm = page.getByRole("alertdialog", { name: "Отправить в архив?" });
     await confirm.getByRole("button", { name: "Отмена" }).click();
-    await expect(confirm).toBeHidden({ timeout: 60_000 });
+    await expect(confirm).toBeHidden();
     await expect(cardHeader(page).getByText("В архиве", { exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "В архив" }).click();
     await page.getByRole("alertdialog", { name: "Отправить в архив?" }).getByRole("button", { name: "В архив" }).click();
-    await expect(toast(page, "Студент отправлен в архив")).toBeVisible({ timeout: 60_000 });
+    await expect(toast(page, "Студент отправлен в архив")).toBeVisible();
     await expect(cardHeader(page).getByText("В архиве", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Восстановить" })).toBeVisible();
     for (const name of ["Перевести в группу", "Изменить статус", "В архив"]) {
@@ -139,7 +132,7 @@ test("admin walks the student card: tabs, transfer there and back, status, archi
     await expect(page.getByRole("heading", { level: 1, name: fullName })).toBeVisible();
     await page.getByRole("button", { name: "Восстановить" }).click();
     await page.getByRole("alertdialog", { name: "Восстановить студента?" }).getByRole("button", { name: "Восстановить" }).click();
-    await expect(toast(page, "Студент восстановлен")).toBeVisible({ timeout: 60_000 });
+    await expect(toast(page, "Студент восстановлен")).toBeVisible();
     await expect(cardHeader(page).getByText("В архиве", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "В архив" })).toBeVisible();
   } finally {
@@ -158,7 +151,7 @@ test("admin walks the student card: tabs, transfer there and back, status, archi
       await dialog.getByRole("combobox", { name: "Статус" }).click();
       await page.getByRole("option", { name: "Учится", exact: true }).click();
       await dialog.getByRole("button", { name: "Сохранить" }).click();
-      await expect(dialog).toBeHidden({ timeout: 60_000 });
+      await expect(dialog).toBeHidden();
     }
   }
 });
@@ -170,5 +163,5 @@ test("the card edit dialog is the student dialog with the data filled in", async
   const dialog = page.getByRole("dialog", { name: "Изменить студента" });
   await expect(dialog.getByLabel("Номер студбилета")).toHaveValue(CARD_NO);
   await dialog.getByRole("button", { name: "Отмена" }).click();
-  await expect(dialog).toBeHidden({ timeout: 60_000 });
+  await expect(dialog).toBeHidden();
 });

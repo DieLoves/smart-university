@@ -1,16 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
+import { loginAsAdmin } from "./helpers";
 
 // /admin/structure, block «Специальности и группы» (assignment F04). The first test creates its own
 // specialty and group, edits, hits a duplicate and deletes both; the others only look at / try to delete
 // demo data, so the demo seed stays untouched.
-
-async function loginAsAdmin(page: Page) {
-  await page.goto("/login");
-  await page.getByLabel("E-mail").fill("admin@smartuni.local");
-  await page.getByLabel("Пароль").fill("demo12345");
-  await page.getByRole("button", { name: "Войти" }).click();
-  await expect(page).toHaveURL(/\/admin$/);
-}
 
 const toast = (page: Page, text: string) => page.locator("[data-sonner-toast]").filter({ hasText: text });
 

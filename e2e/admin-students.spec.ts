@@ -1,14 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import { loginAsAdmin } from "./helpers";
 
 // /admin/students: demo list -> search by card number -> group filter in the URL (and «Back») -> create «E2E Студент».
-
-async function loginAsAdmin(page: Page) {
-  await page.goto("/login");
-  await page.getByLabel("E-mail").fill("admin@smartuni.local");
-  await page.getByLabel("Пароль").fill("demo12345");
-  await page.getByRole("button", { name: "Войти" }).click();
-  await expect(page).toHaveURL(/\/admin$/);
-}
 
 const toast = (page: Page, text: string) => page.locator("[data-sonner-toast]").filter({ hasText: text });
 
@@ -16,8 +9,8 @@ test("admin searches a demo student and filters by group", async ({ page }) => {
   await loginAsAdmin(page);
   await page.getByRole("link", { name: "Студенты" }).first().click();
   // The first visit compiles the route in the dev server, hence the longer wait.
-  await expect(page).toHaveURL(/\/admin\/students$/, { timeout: 60_000 });
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Студенты", { timeout: 60_000 });
+  await expect(page).toHaveURL(/\/admin\/students$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Студенты");
 
   const rows = page.getByRole("row");
   // 60 demo students: the first page holds 25 (+ header row).
@@ -92,11 +85,11 @@ test("a row link opens the student card page", async ({ page }) => {
   const row = page.getByRole("row").nth(1);
   await expect(row).toContainText("SU-2026-10001");
   await row.getByRole("link").click();
-  await expect(page).toHaveURL(/\/admin\/students\/\d+$/, { timeout: 60_000 });
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 60_000 });
+  await expect(page).toHaveURL(/\/admin\/students\/\d+$/);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Данные" })).toBeVisible();
   await expect(page.getByRole("link", { name: "← Все студенты" })).toBeVisible();
 
   await page.goto("/admin/students/999999");
-  await expect(page.getByText("Студент не найден")).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText("Студент не найден")).toBeVisible();
 });

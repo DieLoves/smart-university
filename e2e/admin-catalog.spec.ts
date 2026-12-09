@@ -1,15 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
+import { loginAsAdmin } from "./helpers";
 
 // /admin/classrooms and the «Дисциплины» tab of /admin/curricula (assignment F09). Tests create their
 // own records and remove them in finally; demo records are only tried for deletion (and refused).
-
-async function loginAsAdmin(page: Page) {
-  await page.goto("/login");
-  await page.getByLabel("E-mail").fill("admin@smartuni.local");
-  await page.getByLabel("Пароль").fill("demo12345");
-  await page.getByRole("button", { name: "Войти" }).click();
-  await expect(page).toHaveURL(/\/admin$/);
-}
 
 const toast = (page: Page, text: string) => page.locator("[data-sonner-toast]").filter({ hasText: text });
 

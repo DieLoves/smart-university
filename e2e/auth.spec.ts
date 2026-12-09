@@ -1,13 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-
-const PASSWORD = "demo12345";
-
-async function login(page: Page, email: string, password = PASSWORD) {
-  await page.goto("/login");
-  await page.getByLabel("E-mail").fill(email);
-  await page.getByLabel("Пароль").fill(password);
-  await page.getByRole("button", { name: "Войти" }).click();
-}
+import { expect, test } from "@playwright/test";
+import { login } from "./helpers";
 
 test("admin logs in and lands on /admin", async ({ page }) => {
   await login(page, "admin@smartuni.local");

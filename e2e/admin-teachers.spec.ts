@@ -1,14 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import { loginAsAdmin } from "./helpers";
 
 // /admin/teachers: demo list -> search -> card with load; create and delete «E2E Преподаватель».
-
-async function loginAsAdmin(page: Page) {
-  await page.goto("/login");
-  await page.getByLabel("E-mail").fill("admin@smartuni.local");
-  await page.getByLabel("Пароль").fill("demo12345");
-  await page.getByRole("button", { name: "Войти" }).click();
-  await expect(page).toHaveURL(/\/admin$/);
-}
 
 const toast = (page: Page, text: string) => page.locator("[data-sonner-toast]").filter({ hasText: text });
 
@@ -28,7 +21,7 @@ test("admin searches demo teachers and opens a card with load", async ({ page })
 
   await rows.nth(1).getByRole("link").click();
   // The first visit compiles the card route in the dev server, hence the longer wait.
-  await expect(page).toHaveURL(/\/admin\/teachers\/\d+$/, { timeout: 60_000 });
+  await expect(page).toHaveURL(/\/admin\/teachers\/\d+$/);
   await expect(page.getByRole("heading", { level: 1 })).not.toHaveText("Преподаватели");
   await expect(page.getByRole("heading", { name: /^Нагрузка: / })).toBeVisible();
   await expect(page.locator("p", { hasText: /^Часов$/ })).toBeVisible();

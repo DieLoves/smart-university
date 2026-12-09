@@ -1,16 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
+import { loginAsAdmin } from "./helpers";
 
 // /admin/assignments: demo list -> filters in the URL -> assign a demo subject to a demo group, see the
 // number of enrolled students, then delete the assignment. Self-cleaning. The group UI is assignment F04
 // and is not built, so the test picks a demo group and a subject that group does not have yet.
-
-async function loginAsAdmin(page: Page) {
-  await page.goto("/login");
-  await page.getByLabel("E-mail").fill("admin@smartuni.local");
-  await page.getByLabel("Пароль").fill("demo12345");
-  await page.getByRole("button", { name: "Войти" }).click();
-  await expect(page).toHaveURL(/\/admin$/);
-}
 
 const toast = (page: Page, text: string | RegExp) => page.locator("[data-sonner-toast]").filter({ hasText: text });
 
@@ -36,9 +29,9 @@ test("admin sees demo assignments of the current semester and filters them", asy
   // The teacher card links here with the teacher filter.
   await page.goto("/admin/teachers?q=teacher1%40");
   await page.getByRole("row").nth(1).getByRole("link").click();
-  await expect(page).toHaveURL(/\/admin\/teachers\/\d+$/, { timeout: 60_000 });
+  await expect(page).toHaveURL(/\/admin\/teachers\/\d+$/);
   await page.getByRole("link", { name: "Назначения преподавателя" }).click();
-  await expect(page).toHaveURL(/\/admin\/assignments\?teacher=\d+$/, { timeout: 60_000 });
+  await expect(page).toHaveURL(/\/admin\/assignments\?teacher=\d+$/);
   await expect(page.getByRole("row").nth(1)).toBeVisible();
 });
 
