@@ -1,15 +1,58 @@
 import type { ClassroomRow } from "@/server/catalog/queries";
-import { TaskStub } from "@/components/common/task-stub";
+import { DataTable } from "@/components/common/data-table";
+import { EmptyState } from "@/components/common/empty-state";
+import { ClassroomDialog, DeleteClassroomButton } from "./classroom-dialog";
 
-/*
- * Задание F09 (docs/tasks/F09-subjects-classrooms.md): этот файл ваш.
- *
- * Страница уже передаёт сюда classrooms — аудитории по названию с числом занятий в расписании
- * (тип ClassroomRow из src/server/catalog/queries.ts). Замените заглушку таблицей аудиторий и
- * кнопками «Добавить», «Изменить», «Удалить». Диалог положите рядом в classroom-dialog.tsx.
- * Образец — structure/faculties-section.tsx и structure/faculty-dialog.tsx.
- */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- classrooms понадобятся в задании F09; уберите строку
+/* Блок «Аудитории» — серверный компонент; клиентские только диалоги (classroom-dialog.tsx). */
 export function ClassroomsSection({ classrooms }: { classrooms: ClassroomRow[] }) {
-  return <TaskStub id="F09" embedded />;
+  return (
+    <section aria-labelledby="classrooms-heading" className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 id="classrooms-heading" className="text-lg font-semibold">
+            Аудитории
+          </h2>
+          <p className="text-sm text-muted-foreground">Удалить можно только аудиторию без занятий в расписании.</p>
+        </div>
+        <ClassroomDialog />
+      </div>
+
+      <DataTable
+        columns={[
+          { key: "name", header: "Название" },
+          { key: "building", header: "Корпус", className: "hidden sm:table-cell" },
+          { key: "capacity", header: "Вместимость", className: "hidden text-right tabular-nums sm:table-cell" },
+          { key: "lessons", header: "Занятий", className: "hidden text-right tabular-nums sm:table-cell" },
+          { key: "actions", header: "Действия", className: "w-0 text-right" },
+        ]}
+        rows={classrooms.map((c) => {
+          const classroom = { id: c.id, name: c.name, building: c.building, capacity: c.capacity };
+          const summary = `${c.building} · мест: ${c.capacity} · занятий: ${c.lessonsCount}`;
+          return {
+            id: c.id,
+            cells: {
+              name: (
+                <div className="min-w-0 py-1.5 whitespace-normal">
+                  <p className="font-medium">{c.name}</p>
+                  <p className="text-xs text-muted-foreground sm:hidden">{summary}</p>
+                </div>
+              ),
+              building: c.building,
+              capacity: c.capacity,
+              lessons: c.lessonsCount,
+              actions: (
+                <div className="flex justify-end gap-1">
+                  <ClassroomDialog classroom={classroom} />
+                  <DeleteClassroomButton classroom={classroom} />
+                </div>
+              ),
+            },
+          };
+        })}
+        empty={
+          <EmptyState title="Аудиторий пока нет" description="Добавьте первую аудиторию, затем в неё можно ставить занятия." />
+        }
+      />
+    </section>
+  );
 }
