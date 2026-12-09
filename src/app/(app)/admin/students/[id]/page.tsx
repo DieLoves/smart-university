@@ -14,8 +14,8 @@ export const metadata: Metadata = { title: "Карточка студента" }
 type Params = Promise<{ id: string }>;
 
 /*
- * Серверная часть карточки готова: страница читает студента и список групп и отдаёт их блоку
- * StudentCardView — его делает пользователь (задание F02, docs/tasks/F02-student-card.md).
+ * Страница читает студента и список групп и отдаёт их StudentCardView (шапка, вкладки, действия;
+ * задание F02, docs/tasks/F02-student-card.md).
  * params — промис: его читают внутри Suspense, как и searchParams в списках.
  */
 export default function StudentPage({ params }: { params: Params }) {

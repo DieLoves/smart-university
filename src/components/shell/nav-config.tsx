@@ -25,8 +25,6 @@ export type NavItem = {
   href: string;
   label: string;
   icon: LucideIcon;
-  /** The section is a front-end assignment of the user (docs/tasks/F##-*.md). */
-  taskId?: string;
   /** The section arrives in a later wave: shown in the menu, not clickable yet. */
   soon?: true;
 };

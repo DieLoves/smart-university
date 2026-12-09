@@ -12,7 +12,6 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
-  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   useSidebar,
@@ -56,15 +55,6 @@ function isActive(pathname: string, href: string) {
   return href.split("/").length === 2 ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
 }
 
-function TaskBadge({ id }: { id: string }) {
-  return (
-    <SidebarMenuBadge className="top-2! bg-highlight text-[11px] font-semibold text-highlight-foreground peer-data-active/menu-button:text-highlight-foreground">
-      <span className="sr-only">задание </span>
-      {id}
-    </SidebarMenuBadge>
-  );
-}
-
 export function AppSidebarNav({ role }: { role: RoleCode }) {
   const pathname = usePathname();
   const { setOpenMobile } = useSidebar();
@@ -84,7 +74,7 @@ export function AppSidebarNav({ role }: { role: RoleCode }) {
                 <SidebarMenuItem key={item.href}>
                   <SidebarMenuButton
                     isActive={active}
-                    className={item.taskId ? `${ACTIVE} pr-12` : ACTIVE}
+                    className={ACTIVE}
                     render={
                       <Link
                         href={item.href}
@@ -96,7 +86,6 @@ export function AppSidebarNav({ role }: { role: RoleCode }) {
                     <item.icon aria-hidden />
                     <span>{item.label}</span>
                   </SidebarMenuButton>
-                  {item.taskId ? <TaskBadge id={item.taskId} /> : null}
                 </SidebarMenuItem>
               );
             })}
@@ -119,12 +108,11 @@ function SoonGroup({ items }: { items: NavItem[] }) {
             <SidebarMenuItem key={item.href}>
               <span
                 title="Скоро"
-                className={`flex h-9 items-center gap-2 rounded-md px-2 text-sm text-sidebar-foreground/55 [&>svg]:size-4 [&>svg]:shrink-0 ${item.taskId ? "pr-12" : ""}`}
+                className="flex h-9 items-center gap-2 rounded-md px-2 text-sm text-sidebar-foreground/55 [&>svg]:size-4 [&>svg]:shrink-0"
               >
                 <item.icon aria-hidden />
                 <span className="truncate">{item.label}</span>
               </span>
-              {item.taskId ? <TaskBadge id={item.taskId} /> : null}
             </SidebarMenuItem>
           ))}
         </SidebarMenu>

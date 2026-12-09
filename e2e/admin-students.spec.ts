@@ -93,8 +93,8 @@ test("a row link opens the student card page", async ({ page }) => {
   await expect(row).toContainText("SU-2026-10001");
   await row.getByRole("link").click();
   await expect(page).toHaveURL(/\/admin\/students\/\d+$/, { timeout: 60_000 });
-  // The card is the assignment F02: until it is done the page shows the stub.
-  await expect(page.getByText("Задание F02", { exact: true })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("tab", { name: "Данные" })).toBeVisible();
   await expect(page.getByRole("link", { name: "← Все студенты" })).toBeVisible();
 
   await page.goto("/admin/students/999999");
