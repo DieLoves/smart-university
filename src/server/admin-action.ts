@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { Actor } from "@/server/db";
 import { requireRole } from "@/server/auth/session";
-import { fieldErrorsOf, rawForm, writeErrorState, type FormState } from "@/server/forms";
+import { fieldErrorsOf, rawForm, writeErrorState, type WriteOperation, type FormState } from "@/server/forms";
 
 /*
  * Общий путь любой записи из админки (создать / изменить / удалить / архивировать):
@@ -16,6 +16,7 @@ import { fieldErrorsOf, rawForm, writeErrorState, type FormState } from "@/serve
  * Пример серверного действия:
  *   export async function createFacultyAction(_prev: FormState, formData: FormData) {
  *     return adminAction({
+ *       operation: "save",
  *       schema: facultySchema,
  *       formData,
  *       run: async (actor, data) => {
@@ -33,6 +34,8 @@ export async function adminAction<S extends z.ZodType>(opts: {
   /** Пишет в БД. Может вернуть свой текст для уведомления вместо success. */
   run: (actor: Actor, data: z.output<S>) => Promise<string | void>;
   success: string;
+  /** Что делает действие: от этого зависит текст при нарушении внешнего ключа. */
+  operation: WriteOperation;
   unique?: Parameters<typeof writeErrorState>[1];
   revalidate: string[];
 }): Promise<FormState> {
@@ -46,7 +49,7 @@ export async function adminAction<S extends z.ZodType>(opts: {
   try {
     message = await opts.run({ userId: user.id, role: "admin" }, parsed.data);
   } catch (e) {
-    return writeErrorState(e, opts.unique);
+    return writeErrorState(e, opts.unique, { operation: opts.operation });
   }
 
   for (const path of opts.revalidate) revalidatePath(path);

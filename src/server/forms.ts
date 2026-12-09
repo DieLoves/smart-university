@@ -49,13 +49,27 @@ function constraintErrorOf(e: unknown): ConstraintError | null {
   };
 }
 
+/** Что делала запись: от этого зависит текст при нарушении внешнего ключа. */
+export type WriteOperation = "save" | "delete";
+
+const FK_MESSAGES: Record<WriteOperation, string> = {
+  delete: "Нельзя удалить: есть связанные записи",
+  save: "Связанная запись не найдена — обновите страницу",
+};
+
 /**
  * Неудачная запись → FormState. Правила из БД (SU_*: текст), «запись не найдена» (P2025) и нарушения
  * UNIQUE, FK, CHECK становятся сообщениями; всё остальное — настоящая авария, её пробрасываем дальше.
  * unique: имя ограничения (или колонка) → под каким полем какое сообщение, например
  * { faculties_code_key: { field: "code", message: "Код уже занят" } }.
+ * options.operation: при удалении FK значит «есть связанные записи», при создании/изменении —
+ * «связанной записи уже нет» (её удалили, пока форма была открыта); по умолчанию — удаление.
  */
-export function writeErrorState(e: unknown, unique: UniqueMap = {}): FormState {
+export function writeErrorState(
+  e: unknown,
+  unique: UniqueMap = {},
+  options: { operation?: WriteOperation } = {},
+): FormState {
   const su = parseDbError(e);
   if (su) return { ok: false, message: su.message };
   // P2025: update/delete не нашли строку — её удалили, пока страница была открыта.
@@ -71,6 +85,6 @@ export function writeErrorState(e: unknown, unique: UniqueMap = {}): FormState {
     if (hit) return { ok: false, fieldErrors: { [hit.field]: [hit.message] } };
     return { ok: false, message: "Такая запись уже есть" };
   }
-  if (c.code === PG_FOREIGN_KEY) return { ok: false, message: "Нельзя удалить: есть связанные записи" };
+  if (c.code === PG_FOREIGN_KEY) return { ok: false, message: FK_MESSAGES[options.operation ?? "delete"] };
   return { ok: false, message: "Значение вне допустимого диапазона" };
 }

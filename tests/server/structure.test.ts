@@ -231,6 +231,16 @@ describe("structure actions", () => {
   });
 });
 
+describe("foreign key message depends on the operation", () => {
+  it("saving a group for a vanished specialty does not say 'cannot delete'", async () => {
+    const res = await saveGroupAction(
+      {},
+      form({ specialtyId: "2000000000", name: "FK-test", admissionYear: String(new Date().getFullYear()) }),
+    );
+    expect(res).toEqual({ ok: false, message: "Связанная запись не найдена — обновите страницу" });
+  });
+});
+
 describe("structure schemas", () => {
   it("faculty: trims, upper-cases the code, empty id means create", () => {
     expect(facultySchema.parse({ id: "", name: "  Факультет  ", code: " fit " })).toEqual({

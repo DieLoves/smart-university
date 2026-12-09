@@ -17,6 +17,7 @@ import {
 
 export async function saveSubjectAction(_prev: FormState, formData: FormData): Promise<FormState> {
   return adminAction({
+    operation: "save",
     schema: subjectSchema,
     formData,
     run: async (actor, data) => {
@@ -34,6 +35,7 @@ export async function saveSubjectAction(_prev: FormState, formData: FormData): P
 
 export async function deleteSubjectAction(_prev: FormState, formData: FormData): Promise<FormState> {
   return adminAction({
+    operation: "delete",
     schema: deleteSchema,
     formData,
     run: (actor, { id }) => deleteSubject(actor, id),
@@ -44,6 +46,7 @@ export async function deleteSubjectAction(_prev: FormState, formData: FormData):
 
 export async function saveClassroomAction(_prev: FormState, formData: FormData): Promise<FormState> {
   return adminAction({
+    operation: "save",
     schema: classroomSchema,
     formData,
     run: async (actor, data) => {
@@ -58,6 +61,7 @@ export async function saveClassroomAction(_prev: FormState, formData: FormData):
 
 export async function deleteClassroomAction(_prev: FormState, formData: FormData): Promise<FormState> {
   return adminAction({
+    operation: "delete",
     schema: deleteSchema,
     formData,
     run: (actor, { id }) => deleteClassroom(actor, id),
@@ -68,6 +72,7 @@ export async function deleteClassroomAction(_prev: FormState, formData: FormData
 
 export async function saveCurriculumSubjectAction(_prev: FormState, formData: FormData): Promise<FormState> {
   return adminAction({
+    operation: "save",
     schema: curriculumSubjectSchema,
     formData,
     run: async (actor, data) => {
@@ -87,6 +92,7 @@ export async function saveCurriculumSubjectAction(_prev: FormState, formData: Fo
 
 export async function deleteCurriculumSubjectAction(_prev: FormState, formData: FormData): Promise<FormState> {
   return adminAction({
+    operation: "delete",
     schema: deleteSchema,
     formData,
     run: (actor, { id }) => deleteCurriculumSubject(actor, id),

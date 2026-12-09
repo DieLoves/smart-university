@@ -11,6 +11,7 @@ const revalidate = ["/admin/structure"];
 
 export async function saveFacultyAction(_prev: FormState, formData: FormData): Promise<FormState> {
   return adminAction({
+    operation: "save",
     schema: facultySchema,
     formData,
     run: async (actor, data) => {
@@ -28,6 +29,7 @@ export async function saveFacultyAction(_prev: FormState, formData: FormData): P
 
 export async function deleteFacultyAction(_prev: FormState, formData: FormData): Promise<FormState> {
   return adminAction({
+    operation: "delete",
     schema: deleteSchema,
     formData,
     run: (actor, { id }) => deleteFaculty(actor, id),
@@ -38,6 +40,7 @@ export async function deleteFacultyAction(_prev: FormState, formData: FormData):
 
 export async function saveSpecialtyAction(_prev: FormState, formData: FormData): Promise<FormState> {
   return adminAction({
+    operation: "save",
     schema: specialtySchema,
     formData,
     run: async (actor, data) => {
@@ -52,6 +55,7 @@ export async function saveSpecialtyAction(_prev: FormState, formData: FormData):
 
 export async function deleteSpecialtyAction(_prev: FormState, formData: FormData): Promise<FormState> {
   return adminAction({
+    operation: "delete",
     schema: deleteSchema,
     formData,
     run: (actor, { id }) => deleteSpecialty(actor, id),
@@ -62,6 +66,7 @@ export async function deleteSpecialtyAction(_prev: FormState, formData: FormData
 
 export async function saveGroupAction(_prev: FormState, formData: FormData): Promise<FormState> {
   return adminAction({
+    operation: "save",
     schema: groupSchema,
     formData,
     run: async (actor, data) => {
@@ -76,6 +81,7 @@ export async function saveGroupAction(_prev: FormState, formData: FormData): Pro
 
 export async function deleteGroupAction(_prev: FormState, formData: FormData): Promise<FormState> {
   return adminAction({
+    operation: "delete",
     schema: deleteSchema,
     formData,
     run: (actor, { id }) => deleteGroup(actor, id),

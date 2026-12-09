@@ -10,6 +10,7 @@ import { archiveStudent, restoreStudent, saveStudent, setStudentStatus, transfer
 
 export async function saveStudentAction(_prev: FormState, formData: FormData): Promise<FormState> {
   return adminAction({
+    operation: "save",
     schema: studentSchema,
     formData,
     run: async (actor, data) => {
@@ -29,6 +30,7 @@ const cardPaths = (id: number) => ["/admin/students", `/admin/students/${id}`];
 
 export async function archiveStudentAction(_prev: FormState, formData: FormData): Promise<FormState> {
   return adminAction({
+    operation: "save",
     schema: studentIdSchema,
     formData,
     run: async (actor, { id }) => {
@@ -42,6 +44,7 @@ export async function archiveStudentAction(_prev: FormState, formData: FormData)
 
 export async function restoreStudentAction(_prev: FormState, formData: FormData): Promise<FormState> {
   return adminAction({
+    operation: "save",
     schema: studentIdSchema,
     formData,
     run: async (actor, { id }) => {
@@ -55,6 +58,7 @@ export async function restoreStudentAction(_prev: FormState, formData: FormData)
 
 export async function transferStudentAction(_prev: FormState, formData: FormData): Promise<FormState> {
   return adminAction({
+    operation: "save",
     schema: transferSchema,
     formData,
     run: async (actor, { id, groupId }) => {
@@ -68,6 +72,7 @@ export async function transferStudentAction(_prev: FormState, formData: FormData
 
 export async function setStudentStatusAction(_prev: FormState, formData: FormData): Promise<FormState> {
   return adminAction({
+    operation: "save",
     schema: studentStatusSchema,
     formData,
     run: async (actor, { id, status }) => {

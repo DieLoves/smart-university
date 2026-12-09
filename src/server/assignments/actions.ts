@@ -9,6 +9,7 @@ const REVALIDATE = ["/admin/assignments"];
 
 export async function createAssignmentAction(_prev: FormState, formData: FormData): Promise<FormState> {
   return adminAction({
+    operation: "save",
     schema: assignmentSchema,
     formData,
     run: async (actor, data) => {
@@ -28,6 +29,7 @@ export async function createAssignmentAction(_prev: FormState, formData: FormDat
 
 export async function reassignTeacherAction(_prev: FormState, formData: FormData): Promise<FormState> {
   return adminAction({
+    operation: "save",
     schema: reassignSchema,
     formData,
     run: (actor, { id, teacherId }) => reassignTeacher(actor, id, teacherId),
@@ -38,6 +40,7 @@ export async function reassignTeacherAction(_prev: FormState, formData: FormData
 
 export async function deleteAssignmentAction(_prev: FormState, formData: FormData): Promise<FormState> {
   return adminAction({
+    operation: "delete",
     schema: deleteAssignmentSchema,
     formData,
     run: (actor, { id }) => deleteAssignment(actor, id),

@@ -10,6 +10,7 @@ import { deleteTeacher, saveTeacher } from "./service";
 
 export async function saveTeacherAction(_prev: FormState, formData: FormData): Promise<FormState> {
   return adminAction({
+    operation: "save",
     schema: teacherSchema,
     formData,
     run: async (actor, data) => {
@@ -26,6 +27,7 @@ export async function saveTeacherAction(_prev: FormState, formData: FormData): P
 
 export async function deleteTeacherAction(_prev: FormState, formData: FormData): Promise<FormState> {
   return adminAction({
+    operation: "delete",
     schema: deleteSchema,
     formData,
     run: (actor, { id }) => deleteTeacher(actor, id),

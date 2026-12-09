@@ -72,6 +72,16 @@ describe("writeErrorState", () => {
     expect(writeErrorState(e).message).toBe("Нельзя удалить: есть связанные записи");
   });
 
+  it("fk violation on create/update is not about deleting", async () => {
+    const e = await caught(() =>
+      withActor(admin, (tx) => tx.specialty.create({ data: { name: `Без факультета ${tag}`, code: `FK-${tag}`, facultyId: 2_000_000_000 } })),
+    );
+    expect(writeErrorState(e, {}, { operation: "save" }).message).toBe(
+      "Связанная запись не найдена — обновите страницу",
+    );
+    expect(writeErrorState(e, {}, { operation: "delete" }).message).toBe("Нельзя удалить: есть связанные записи");
+  });
+
   it("unique violation falls back to the column list", () => {
     const e = Object.assign(new Error("Unique constraint failed"), { code: "P2002", meta: { target: ["code"] } });
     expect(writeErrorState(e, { code: { field: "code", message: "Код уже занят" } })).toEqual({
