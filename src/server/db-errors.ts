@@ -10,6 +10,8 @@ export const SU_ERROR_CODES = [
   "SU_EXAM_ATTEMPTS_EXCEEDED",
   "SU_EXAM_CLOSED",
   "SU_SAME_GROUP",
+  "SU_ALREADY_ARCHIVED",
+  "SU_NOT_ARCHIVED",
 ] as const;
 
 export type SuErrorCode = (typeof SU_ERROR_CODES)[number];

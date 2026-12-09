@@ -320,6 +320,19 @@ describe("student card", () => {
     expect(back!.history.slice(0, 2).map((h) => h.text)).toEqual(["Восстановлен из архива", "Отправлен в архив"]);
   });
 
+  it("archive and restore actions refuse a repeated request with the database text", async () => {
+    expect(await restoreStudentAction({}, form({ id: sid() }))).toEqual({
+      ok: false,
+      message: "студент не в архиве, восстанавливать нечего",
+    });
+    await archiveStudent(admin, sid());
+    expect(await archiveStudentAction({}, form({ id: sid() }))).toEqual({
+      ok: false,
+      message: "студент уже в архиве",
+    });
+    await restoreStudent(admin, sid());
+  });
+
   it("transfer moves to new group and history shows it", async () => {
     const other = await prisma.group.findUniqueOrThrow({ where: { id: w.otherGroup.id } });
     await transferStudent(admin, sid(), w.otherGroup.id);

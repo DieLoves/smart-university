@@ -80,8 +80,8 @@ setStudentStatusAction(prev: FormState, formData: FormData): Promise<FormState>
 
 | Действие | Ждёт поля (`name` у инпутов) | Возвращает |
 |---|---|---|
-| `archiveStudentAction` | `id` | `{ ok: true, message: "Студент отправлен в архив" }` |
-| `restoreStudentAction` | `id` | `"Студент восстановлен"` |
+| `archiveStudentAction` | `id` | `{ ok: true, message: "Студент отправлен в архив" }`; студент уже в архиве (устаревшая карточка) → `message` «студент уже в архиве» |
+| `restoreStudentAction` | `id` | `"Студент восстановлен"`; студент не в архиве → `message` «студент не в архиве, восстанавливать нечего» |
 | `transferStudentAction` | `id`, `groupId` | `"Студент переведён"`; без группы → `fieldErrors.groupId` = `["Выберите группу"]` (массив, показывайте `[0]`); та же группа → `message` «студент уже состоит в этой группе»; студент в архиве → `message` «студент в архиве, сначала восстановите студента» |
 | `setStudentStatusAction` | `id`, `status` (`studying` / `academic_leave` / `expelled` / `graduated`) | `"Статус изменён"`; неверное значение → `fieldErrors.status` = `["Выберите статус"]` (массив, показывайте `[0]`); студент в архиве → `message` «Сначала восстановите студента» |
 

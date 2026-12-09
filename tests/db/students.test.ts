@@ -45,12 +45,29 @@ describe("sp_archive_student / sp_restore_student", () => {
       expect(st.rows[0].archived_at).not.toBeNull();
       expect((await enrollmentStatuses(c, s)).map((e) => e.status)).toEqual(["archived"]);
 
-      await call(c, "CALL sp_archive_student($1)", [s]); // no-op
       await call(c, "CALL sp_restore_student($1)", [s]);
       const st2 = await c.query("SELECT archived_at FROM students WHERE id = $1", [s]);
       expect(st2.rows[0].archived_at).toBeNull();
       expect((await enrollmentStatuses(c, s)).map((e) => e.status)).toEqual(["active"]);
-      await call(c, "CALL sp_restore_student($1)", [s]); // no-op
+    }));
+
+  test("archiving an archived student and restoring a non-archived one raise SU_ errors", () =>
+    appTx(async (c, w) => {
+      const s = w.students[0].id;
+      await asActor(c, w.adminUserId);
+      await c.query("SAVEPOINT a");
+      await expect(call(c, "CALL sp_restore_student($1)", [s])).rejects.toThrow(
+        /SU_NOT_ARCHIVED: студент не в архиве/,
+      );
+      await c.query("ROLLBACK TO SAVEPOINT a");
+      await call(c, "CALL sp_archive_student($1)", [s]);
+      await c.query("SAVEPOINT b");
+      await expect(call(c, "CALL sp_archive_student($1)", [s])).rejects.toThrow(
+        /SU_ALREADY_ARCHIVED: студент уже в архиве/,
+      );
+      await c.query("ROLLBACK TO SAVEPOINT b");
+      // the refused calls changed nothing
+      expect((await enrollmentStatuses(c, s)).map((e) => e.status)).toEqual(["archived"]);
     }));
 
   test("restore re-activates only archived rows, a dropped one stays dropped", () =>
