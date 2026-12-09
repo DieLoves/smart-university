@@ -78,6 +78,7 @@ async function AssignmentsContent({ searchParams }: { searchParams: Promise<SP> 
         ) : null}
       </div>
       <DataTable
+        label="Назначения преподавателей"
         columns={[
           { key: "group", header: "Группа" },
           { key: "subject", header: "Дисциплина" },

@@ -123,6 +123,7 @@ export function StudentCardView({ card, groups }: { card: StudentCard; groups: {
               Курсы
             </h2>
             <DataTable
+              label="Курсы студента"
               columns={[
                 { key: "subject", header: "Дисциплина" },
                 { key: "avg", header: "Средний балл", className: "text-right tabular-nums" },

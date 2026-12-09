@@ -20,14 +20,16 @@ type DataTableProps = {
   rows: DataTableRow[];
   /** Что показать вместо таблицы, когда строк нет (обычно EmptyState). */
   empty: ReactNode;
+  /** Название таблицы для скринридера («Факультеты»): без него таблица читается как безымянная. */
+  label?: string;
 };
 
-export function DataTable({ columns, rows, empty }: DataTableProps) {
+export function DataTable({ columns, rows, empty, label }: DataTableProps) {
   if (rows.length === 0) return <>{empty}</>;
 
   return (
     <div className="rounded-xl border bg-card">
-      <Table>
+      <Table aria-label={label}>
         <TableHeader>
           <TableRow>
             {columns.map((column) => (

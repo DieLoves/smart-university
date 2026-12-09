@@ -23,6 +23,7 @@ export function SubjectsSection({ subjects }: { subjects: SubjectRow[] }) {
       </div>
 
       <DataTable
+        label="Дисциплины"
         columns={[
           { key: "name", header: "Название" },
           { key: "code", header: "Код", className: "hidden sm:table-cell" },

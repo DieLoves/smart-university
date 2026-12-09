@@ -18,6 +18,7 @@ export function ClassroomsSection({ classrooms }: { classrooms: ClassroomRow[] }
       </div>
 
       <DataTable
+        label="Аудитории"
         columns={[
           { key: "name", header: "Название" },
           { key: "building", header: "Корпус", className: "hidden sm:table-cell" },

@@ -24,6 +24,7 @@ export function FacultiesSection({ faculties }: { faculties: FacultyNode[] }) {
       </div>
 
       <DataTable
+        label="Факультеты"
         columns={[
           { key: "name", header: "Название" },
           // На телефоне эти колонки прячем: код и счётчики дублируются строкой под названием.

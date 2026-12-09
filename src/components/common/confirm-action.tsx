@@ -21,6 +21,7 @@ import { useActionState, useState, type ReactElement } from "react";
 import { CircleAlert } from "lucide-react";
 import { toast } from "sonner";
 import type { FormState } from "@/server/forms";
+import { formErrorText } from "@/lib/form-errors";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -84,6 +85,8 @@ function ConfirmForm({
     return next;
   }, initialState);
 
+  const errorText = formErrorText(state);
+
   return (
     // Здесь <form action> подходит: видимых полей нет, сбрасывать нечего.
     <form action={formAction} className="contents">
@@ -96,10 +99,10 @@ function ConfirmForm({
         <input key={name} type="hidden" name={name} value={value} />
       ))}
 
-      {state.message && !state.ok ? (
+      {errorText ? (
         <Alert variant="destructive">
           <CircleAlert aria-hidden />
-          <AlertDescription>{state.message}</AlertDescription>
+          <AlertDescription>{errorText}</AlertDescription>
         </Alert>
       ) : null}
 

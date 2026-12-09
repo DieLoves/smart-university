@@ -109,6 +109,7 @@ async function TeacherContent({ params }: { params: Params }) {
           </Link>
         </div>
         <DataTable
+          label="Курсы преподавателя"
           columns={[
             { key: "subject", header: "Дисциплина" },
             { key: "group", header: "Группа" },

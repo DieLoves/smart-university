@@ -52,7 +52,7 @@ export function Pagination({ page, total, pageSize }: PaginationProps) {
             Назад
           </Link>
         ) : (
-          <span aria-disabled className={cn(linkClass, "pointer-events-none opacity-50")}>
+          <span role="link" aria-disabled="true" className={cn(linkClass, "pointer-events-none opacity-50")}>
             <ChevronLeft aria-hidden />
             Назад
           </span>
@@ -66,7 +66,7 @@ export function Pagination({ page, total, pageSize }: PaginationProps) {
             <ChevronRight aria-hidden />
           </Link>
         ) : (
-          <span aria-disabled className={cn(linkClass, "pointer-events-none opacity-50")}>
+          <span role="link" aria-disabled="true" className={cn(linkClass, "pointer-events-none opacity-50")}>
             Вперёд
             <ChevronRight aria-hidden />
           </span>

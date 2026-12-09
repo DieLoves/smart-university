@@ -101,7 +101,7 @@ async function StudentsContent({ searchParams }: { searchParams: Promise<SP> }) 
         />
         <Link
           href={toggleQuery ? `/admin/students?${toggleQuery}` : "/admin/students"}
-          aria-pressed={archived}
+          aria-current={archived ? "true" : undefined}
           className={cn(buttonVariants({ variant: archived ? "secondary" : "outline" }), "h-9")}
         >
           <Archive aria-hidden data-icon="inline-start" />
@@ -109,6 +109,7 @@ async function StudentsContent({ searchParams }: { searchParams: Promise<SP> }) 
         </Link>
       </div>
       <DataTable
+        label="Студенты"
         columns={[
           { key: "name", header: "Студент" },
           { key: "card", header: "№ студбилета", className: "hidden sm:table-cell" },

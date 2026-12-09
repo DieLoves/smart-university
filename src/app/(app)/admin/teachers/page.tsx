@@ -58,6 +58,7 @@ async function TeachersContent({ searchParams }: { searchParams: Promise<SP> }) 
         ]}
       />
       <DataTable
+        label="Преподаватели"
         columns={[
           { key: "name", header: "Преподаватель" },
           { key: "department", header: "Кафедра", className: "hidden md:table-cell" },
