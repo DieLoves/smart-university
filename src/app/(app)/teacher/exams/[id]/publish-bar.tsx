@@ -12,7 +12,7 @@ import { ConfirmAction } from "@/components/common/confirm-action";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { ExamStatusBadge } from "../exam-status-badge";
+import { ExamStatusBadge } from "@/components/exams/exam-status-badge";
 
 type FormAction = (prev: FormState, formData: FormData) => Promise<FormState>;
 

@@ -10,8 +10,8 @@ import { DataTable } from "@/components/common/data-table";
 import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatWindow, percent } from "./exam-format";
-import { ExamStatusBadge } from "./exam-status-badge";
+import { formatWindow, percent } from "@/lib/exam-format";
+import { ExamStatusBadge } from "@/components/exams/exam-status-badge";
 import { CreateExamDialog } from "./exam-dialog";
 
 export const metadata: Metadata = { title: "Тесты и экзамены" };

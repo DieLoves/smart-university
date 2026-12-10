@@ -73,7 +73,8 @@ export function CellDialog({
                 {target.topic ? ` · ${target.topic}` : ""}
               </DialogDescription>
             </DialogHeader>
-            <Tabs defaultValue="mark">
+            {/* key: другая ячейка — новая форма, выбор и ошибка прошлой ячейки не переносятся. */}
+            <Tabs key={`${target.studentId}:${target.lessonId}`} defaultValue="mark">
               <TabsList className="w-full">
                 <TabsTrigger value="mark">Отметка</TabsTrigger>
                 <TabsTrigger value="history">История</TabsTrigger>

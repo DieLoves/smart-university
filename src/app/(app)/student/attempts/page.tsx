@@ -11,8 +11,8 @@ import { PageHeader } from "@/components/common/page-header";
 import { Pagination } from "@/components/common/pagination";
 import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { percent } from "@/app/(app)/teacher/exams/exam-format";
-import { AttemptStatusBadge, PassedBadge } from "../exams/attempt-badges";
+import { percent } from "@/lib/exam-format";
+import { AttemptStatusBadge, PassedBadge } from "@/components/exams/attempt-badges";
 
 export const metadata: Metadata = { title: "История попыток" };
 

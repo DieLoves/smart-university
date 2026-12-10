@@ -11,7 +11,7 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EditExamDialog, type ExamFormValues } from "../exam-dialog";
-import { formatWindow } from "../exam-format";
+import { formatWindow } from "@/lib/exam-format";
 import { ExamTabs, type ExamTabId } from "./exam-tabs";
 import { PublishBar } from "./publish-bar";
 import { QuestionCard } from "./question-card";

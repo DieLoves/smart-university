@@ -69,6 +69,8 @@ export function AttemptForm({
   // Номер последнего изменения по вопросу: ответ на устаревшее сохранение метку не трогает.
   const versions = useRef<Record<number, number>>({});
   const finishStarted = useRef(false);
+  // Таймер и несколько отклонённых сохранений могут сообщить о конце времени одновременно.
+  const expiryAnnounced = useRef(false);
 
   const locked = timeOver || finishing;
   const unanswered = questions.filter((q) => !selected[q.questionId]?.length).length;
@@ -97,9 +99,13 @@ export function AttemptForm({
     return null;
   }
 
+  /** Время вышло (таймер на нуле или БД отклонила сохранение): уведомление — один раз, завершение — как в finish(). */
   function expire() {
     setTimeOver(true);
-    toast.info("Время вышло");
+    if (!expiryAnnounced.current) {
+      expiryAnnounced.current = true;
+      toast.info("Время вышло");
+    }
     void finish();
   }
 

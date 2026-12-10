@@ -11,8 +11,8 @@ import { PageHeader } from "@/components/common/page-header";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { percent } from "@/app/(app)/teacher/exams/exam-format";
-import { AttemptStatusBadge, PassedBadge } from "../../attempt-badges";
+import { percent } from "@/lib/exam-format";
+import { AttemptStatusBadge, PassedBadge } from "@/components/exams/attempt-badges";
 import { AttemptForm } from "./attempt-form";
 
 export const metadata: Metadata = { title: "Попытка" };

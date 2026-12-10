@@ -5,7 +5,7 @@ import { DataTable } from "@/components/common/data-table";
 import { EmptyState } from "@/components/common/empty-state";
 import { StatCard } from "@/components/common/stat-card";
 import { Badge } from "@/components/ui/badge";
-import { percent } from "../exam-format";
+import { percent } from "@/lib/exam-format";
 
 const COLUMNS = [
   { key: "name", header: "Студент" },

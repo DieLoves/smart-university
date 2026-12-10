@@ -11,7 +11,7 @@ import { PageHeader } from "@/components/common/page-header";
 import { StatCard } from "@/components/common/stat-card";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { formatWindow } from "@/app/(app)/teacher/exams/exam-format";
+import { formatWindow } from "@/lib/exam-format";
 
 export const metadata: Metadata = { title: "Кабинет" };
 

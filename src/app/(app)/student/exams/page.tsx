@@ -9,8 +9,8 @@ import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatWindow, percent } from "@/app/(app)/teacher/exams/exam-format";
-import { PassedBadge } from "./attempt-badges";
+import { formatWindow, percent } from "@/lib/exam-format";
+import { PassedBadge } from "@/components/exams/attempt-badges";
 import { StartButton } from "./start-button";
 
 export const metadata: Metadata = { title: "Экзамены" };
