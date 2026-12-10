@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { requireUser } from "@/server/auth/session";
 import { AppSidebar, AppSidebarNav, AppSidebarNavSkeleton, Brand } from "@/components/shell/app-sidebar";
+import { NotificationBell } from "@/components/notifications/bell";
 import { ThemeToggle } from "@/components/shell/theme-toggle";
 import { UserMenu, UserMenuSkeleton } from "@/components/shell/user-menu";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
@@ -32,6 +33,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             <Brand />
           </div>
           <div className="ml-auto flex items-center gap-1">
+            <Suspense fallback={null}>
+              <NotificationBell />
+            </Suspense>
             <ThemeToggle />
             <Suspense fallback={<UserMenuSkeleton />}>
               <SessionUserMenu />

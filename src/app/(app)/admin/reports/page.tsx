@@ -68,7 +68,12 @@ async function ReportsContent({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
   const params = parseReportParams(sp);
 
-  const [faculties, allGroups] = await Promise.all([listFacultiesForSelect(), listGroupsForSelect()]);
+  // Отчёт не зависит от списков фильтров — запросы идут параллельно.
+  const [faculties, allGroups, report] = await Promise.all([
+    listFacultiesForSelect(),
+    listGroupsForSelect(),
+    getReport(params),
+  ]);
   const groups = params.facultyId ? allGroups.filter((g) => g.facultyId === params.facultyId) : allGroups;
   // Сменили факультет, а группа осталась от прежнего — убираем её из адреса (как на странице «Студенты»).
   if (params.groupId && !groups.some((g) => g.id === params.groupId)) {
@@ -76,7 +81,6 @@ async function ReportsContent({ searchParams }: { searchParams: Promise<SP> }) {
     redirect(query ? `/admin/reports?${query}` : "/admin/reports");
   }
 
-  const report = await getReport(params);
   const exportQuery = queryOf({ ...sp, tab: params.tab }, ["page"]);
 
   return (

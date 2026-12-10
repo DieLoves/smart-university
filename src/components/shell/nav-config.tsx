@@ -43,7 +43,7 @@ export const navConfig: Record<RoleCode, NavItem[]> = {
     { href: "/admin/schedule", label: "Расписание", icon: CalendarRange },
     { href: "/admin/reports", label: "Отчёты", icon: ChartColumn },
     { href: "/admin/audit", label: "Журнал входов и действий", icon: ScrollText },
-    { href: "/admin/notifications", label: "Рассылка уведомлений", icon: Bell, soon: true },
+    { href: "/admin/notifications", label: "Рассылка уведомлений", icon: Bell },
   ],
   teacher: [
     { href: "/teacher", label: "Обзор", icon: LayoutDashboard },
@@ -51,7 +51,7 @@ export const navConfig: Record<RoleCode, NavItem[]> = {
     { href: "/teacher/courses", label: "Курсы и студенты", icon: Users },
     { href: "/teacher/gradebook", label: "Журнал", icon: NotebookPen },
     { href: "/teacher/exams", label: "Тесты и экзамены", icon: ClipboardCheck },
-    { href: "/teacher/notifications", label: "Уведомления", icon: Bell, soon: true },
+    { href: "/teacher/notifications", label: "Уведомления", icon: Bell },
   ],
   student: [
     { href: "/student", label: "Кабинет", icon: LayoutDashboard },
@@ -59,7 +59,7 @@ export const navConfig: Record<RoleCode, NavItem[]> = {
     { href: "/student/grades", label: "Оценки и посещаемость", icon: Award },
     { href: "/student/exams", label: "Экзамены", icon: ClipboardCheck },
     { href: "/student/attempts", label: "История попыток", icon: History },
-    { href: "/student/notifications", label: "Уведомления", icon: Bell, soon: true },
+    { href: "/student/notifications", label: "Уведомления", icon: Bell },
   ],
 };
 
