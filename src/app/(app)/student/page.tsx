@@ -1,14 +1,17 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { CalendarCheck, CircleAlert, Star, UsersRound } from "lucide-react";
 import { requireRole } from "@/server/auth/session";
-import { getStudentDashboard, type DebtReason } from "@/server/dashboards";
-import { formatGpa, plural } from "@/lib/format";
+import { getStudentDashboard, type DebtReason, type StudentLesson } from "@/server/dashboards";
+import { formatGpa, formatTime, plural } from "@/lib/format";
 import { EmptyState } from "@/components/common/empty-state";
 import { StatGridSkeleton } from "@/components/common/page-skeleton";
 import { PageHeader } from "@/components/common/page-header";
 import { StatCard } from "@/components/common/stat-card";
+import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { formatWindow } from "@/app/(app)/teacher/exams/exam-format";
 
 export const metadata: Metadata = { title: "Кабинет" };
 
@@ -45,6 +48,10 @@ async function StudentOverview() {
   // A debt is a course (one entry per course), even when it is in debt for several reasons.
   const debtCount = data.debts.length;
 
+  const lessonsOf = (day: "today" | "tomorrow") => data.lessons.filter((l) => l.day === day);
+  const today = lessonsOf("today");
+  const tomorrow = lessonsOf("tomorrow");
+
   return (
     <>
       <section aria-label="Показатели" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -68,6 +75,56 @@ async function StudentOverview() {
         />
         <StatCard label="Группа" value={data.group} icon={UsersRound} />
       </section>
+
+      <div className="grid gap-8 lg:grid-cols-2">
+        <section aria-labelledby="today-heading" className="flex flex-col gap-3">
+          <h2 id="today-heading" className="text-lg font-semibold">
+            Сегодня
+          </h2>
+          {today.length === 0 ? (
+            <EmptyState title="Сегодня занятий нет" description="Расписание на ближайшие дни — в разделе «Расписание»." />
+          ) : (
+            <LessonList lessons={today} />
+          )}
+          {tomorrow.length > 0 ? (
+            <>
+              <h3 className="mt-2 text-sm font-medium text-muted-foreground">Завтра</h3>
+              <LessonList lessons={tomorrow} />
+            </>
+          ) : null}
+        </section>
+
+        <section aria-labelledby="exams-heading" className="flex flex-col gap-3">
+          <h2 id="exams-heading" className="text-lg font-semibold">
+            Ближайшие тесты
+          </h2>
+          {data.exams.length === 0 ? (
+            <EmptyState title="Тестов пока нет" description="Когда преподаватель откроет тест, он появится здесь." />
+          ) : (
+            <Card className="gap-0 py-0">
+              <ul className="divide-y">
+                {data.exams.map((exam) => (
+                  <li key={exam.examId} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-5 py-3">
+                    <div>
+                      <p className="font-medium">{exam.title}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {exam.subject} · {formatWindow(exam.opensAt, exam.closesAt)}
+                      </p>
+                    </div>
+                    <Link
+                      href="/student/exams"
+                      className={buttonVariants({ variant: exam.canStart ? "default" : "outline", size: "sm" })}
+                      aria-label={`Перейти к тесту «${exam.title}»`}
+                    >
+                      Перейти
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+        </section>
+      </div>
 
       <section aria-labelledby="debts-heading" className="flex flex-col gap-3">
         <h2 id="debts-heading" className="text-lg font-semibold">
@@ -101,5 +158,25 @@ async function StudentOverview() {
         )}
       </section>
     </>
+  );
+}
+
+function LessonList({ lessons }: { lessons: StudentLesson[] }) {
+  return (
+    <Card className="gap-0 py-0">
+      <ul className="divide-y">
+        {lessons.map((lesson) => (
+          <li key={lesson.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 px-5 py-3">
+            <div>
+              <p className="font-medium">{lesson.subject}</p>
+              <p className="text-sm text-muted-foreground">{lesson.teacher}</p>
+            </div>
+            <p className="text-sm tabular-nums">
+              {formatTime(lesson.startsAt)}–{formatTime(lesson.endsAt)} · {lesson.classroom}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }

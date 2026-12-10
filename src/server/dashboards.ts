@@ -1,6 +1,9 @@
 import "server-only";
 import { prisma } from "@/server/db";
 import { APP_TIMEZONE } from "@/lib/format";
+import { addDays } from "@/lib/week";
+import { localDateOf, zonedTimeToUtc } from "@/lib/zoned-time";
+import { listMyExams, type StudentExam } from "@/server/exams/student";
 
 /**
  * Read models of the three role dashboards. Each function takes the id of the user that the
@@ -82,21 +85,42 @@ export type StudentDashboard = {
   attendance: number | null;
   /** One entry per course in debt; a course may be in debt for several reasons at once. */
   debts: { courseId: number; subject: string; reasons: DebtReason[] }[];
+  /** Занятия группы сегодня и завтра (день в APP_TIMEZONE), по времени начала. */
+  lessons: StudentLesson[];
+  /** Тесты, которые можно проходить сейчас, затем те, что откроются позже (не больше 5). */
+  exams: StudentExam[];
 };
+
+export type StudentLesson = {
+  id: number;
+  day: "today" | "tomorrow";
+  startsAt: Date;
+  endsAt: Date;
+  subject: string;
+  teacher: string;
+  classroom: string;
+};
+
+const NEAREST_EXAMS = 5;
 
 /** null when the user has no student card. GPA, attendance and debts come from the SQL layer. */
 export async function getStudentDashboard(userId: number): Promise<StudentDashboard | null> {
   const student = await prisma.student.findUnique({
     where: { userId },
-    select: { id: true, group: { select: { name: true } } },
+    select: { id: true, groupId: true, group: { select: { name: true } } },
   });
   if (!student) return null;
+
+  const todayDate = localDateOf(new Date());
+  const todayStart = zonedTimeToUtc(todayDate, "00:00");
+  const tomorrowStart = zonedTimeToUtc(addDays(todayDate, 1), "00:00");
+  const dayAfterStart = zonedTimeToUtc(addDays(todayDate, 2), "00:00");
 
   // Views never write: an abandoned attempt past its deadline is scored first (no cron), so the
   // final exam grade is already in GPA and debts. Runs as su_app and needs no actor.
   await prisma.$queryRaw`SELECT fn_close_expired_attempts()`;
 
-  const [[stats], debts] = await Promise.all([
+  const [[stats], debts, lessonRows, myExams] = await Promise.all([
     prisma.$queryRaw<{ gpa: number | null; attendance: number | null }[]>`
       SELECT fn_student_gpa(${student.id}::int)::float8 AS gpa,
              fn_attendance_percent(${student.id}::int)::float8 AS attendance`,
@@ -107,7 +131,21 @@ export async function getStudentDashboard(userId: number): Promise<StudentDashbo
        WHERE student_id = ${student.id}
        GROUP BY course_id, subject_name
        ORDER BY subject_name`,
+    prisma.$queryRaw<Omit<StudentLesson, "day">[]>`
+      SELECT lesson_id AS id, starts_at AS "startsAt", ends_at AS "endsAt", subject_name AS subject,
+             teacher_name AS teacher, classroom_name AS classroom
+        FROM v_schedule_full
+       WHERE group_id = ${student.groupId} AND starts_at >= ${todayStart} AND starts_at < ${dayAfterStart}
+       ORDER BY starts_at, lesson_id`,
+    listMyExams(userId),
   ]);
 
-  return { group: student.group.name, gpa: stats?.gpa ?? null, attendance: stats?.attendance ?? null, debts };
+  return {
+    group: student.group.name,
+    gpa: stats?.gpa ?? null,
+    attendance: stats?.attendance ?? null,
+    debts,
+    lessons: lessonRows.map((l) => ({ ...l, day: l.startsAt < tomorrowStart ? ("today" as const) : ("tomorrow" as const) })),
+    exams: myExams ? [...myExams.available, ...myExams.upcoming].slice(0, NEAREST_EXAMS) : [],
+  };
 }
