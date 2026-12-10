@@ -174,18 +174,34 @@ export type Attempt = {
   selected: Record<number, number[]>;
 };
 
+/** Статус попытки и остаток времени по часам БД; только своя попытка (иначе пусто). */
+function clockRow(studentUserId: number, resultId: number) {
+  return prisma.$queryRaw<{ id: number; status: AttemptStatus; overdue: boolean; remaining_ms: number }[]>`
+    SELECT r.id, r.status, r.deadline_at < clock_timestamp() AS overdue,
+           GREATEST(0, floor(extract(epoch FROM r.deadline_at - clock_timestamp()) * 1000))::float8 AS remaining_ms
+      FROM exam_results r JOIN students s ON s.id = r.student_id
+     WHERE r.id = ${resultId} AND s.user_id = ${studentUserId}`;
+}
+
+/**
+ * Сверка таймера: сколько осталось у идущей попытки по часам БД. open=false — попытка уже не идёт
+ * (завершена, время вышло или дедлайн прошёл и её закроет getAttempt). Чужая или несуществующая → null.
+ * Только чтение: ничего не закрывает.
+ */
+export async function getAttemptClock(studentUserId: number, resultId: number): Promise<{ open: boolean; remainingMs: number } | null> {
+  const [row] = await clockRow(studentUserId, resultId);
+  if (!row) return null;
+  const open = row.status === "in_progress" && !row.overdue;
+  return { open, remainingMs: open ? row.remaining_ms : 0 };
+}
+
 /**
  * Попытка студента для прохождения или просмотра результата. Чужая или несуществующая → null.
  * Идущая попытка после дедлайна сначала закрывается (sp_finish_attempt от имени студента: БД
  * ставит «Время вышло» и считает балл) и возвращается уже закрытой.
  */
 export async function getAttempt(studentUserId: number, resultId: number): Promise<Attempt | null> {
-  const load = () =>
-    prisma.$queryRaw<{ id: number; status: AttemptStatus; overdue: boolean; remaining_ms: number }[]>`
-      SELECT r.id, r.status, r.deadline_at < clock_timestamp() AS overdue,
-             GREATEST(0, floor(extract(epoch FROM r.deadline_at - clock_timestamp()) * 1000))::float8 AS remaining_ms
-        FROM exam_results r JOIN students s ON s.id = r.student_id
-       WHERE r.id = ${resultId} AND s.user_id = ${studentUserId}`;
+  const load = () => clockRow(studentUserId, resultId);
 
   let [own] = await load();
   if (!own) return null;

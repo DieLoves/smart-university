@@ -57,6 +57,20 @@ test("student takes a demo test: answers survive a reload, the timer keeps runni
   await expect(q3.getByText("Сохранено")).toBeVisible();
   await expect(page.getByText("Отвечено 3 из 4")).toBeVisible();
 
+  // Уход со страницы и «Назад»: Next показывает скрытую страницу попытки с прежними данными, а таймер
+  // должен продолжать от настоящего дедлайна, а не от значения первой отрисовки.
+  const beforeLeave = await timerSeconds(page);
+  await page.getByRole("link", { name: "← Все экзамены" }).click();
+  await expect(page).toHaveURL(/\/student\/exams$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Экзамены");
+  await page.waitForTimeout(2500);
+  await page.goBack();
+  await expect(page).toHaveURL(attemptUrl);
+  await expect(page.getByRole("timer")).toBeVisible();
+  await page.waitForTimeout(1000); // один-два тика таймера; без poll: сброшенный таймер со временем тоже опустился бы
+  expect(await timerSeconds(page)).toBeLessThan(beforeLeave - 1);
+  await expect(question(page, "Что делает ROLLBACK?").getByRole("radio", { name: "Отменяет транзакцию" })).toBeChecked();
+
   // Перезагрузка: ответы на месте, таймер продолжает с серверного дедлайна, а не с 20:00.
   const before = await timerSeconds(page);
   expect(before).toBeLessThan(20 * 60);

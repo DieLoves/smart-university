@@ -3,8 +3,8 @@ import { prisma, type Actor } from "@/server/db";
 import { parseDbError } from "@/server/db-errors";
 import { saveAnswerSchema } from "@/server/exams/schemas";
 import { publishExam, saveExam, saveQuestion } from "@/server/exams/service";
-import { finishAttempt, getAttempt, listMyAttempts, listMyExams, saveAnswer, startExam } from "@/server/exams/student";
-import { finishAttemptAction, saveAnswerAction, startExamAction } from "@/server/exams/student-actions";
+import { finishAttempt, getAttempt, getAttemptClock, listMyAttempts, listMyExams, saveAnswer, startExam } from "@/server/exams/student";
+import { attemptClockAction, finishAttemptAction, saveAnswerAction, startExamAction } from "@/server/exams/student-actions";
 import { ownerPool } from "../db/client";
 import { makeWorld, removeWorlds, type World } from "../db/factory";
 
@@ -193,6 +193,32 @@ describe("getAttempt", () => {
     const attempt = await getAttempt(student.userId, id);
     expect(attempt).toMatchObject({ status: "expired", scorePercent: 50, passed: true, remainingMs: 0 });
     expect(attempt!.finishedAt).not.toBeNull();
+  });
+});
+
+describe("getAttemptClock", () => {
+  it("clock: remaining time by the DB clock, closed after the deadline, foreign → null", async () => {
+    const { examId } = await publishedExam({ durationMin: 30 });
+    const id = await startExam(student, examId);
+    const clock = await getAttemptClock(student.userId, id);
+    expect(clock!.open).toBe(true);
+    expect(clock!.remainingMs).toBeGreaterThan(29 * 60_000);
+    expect(clock!.remainingMs).toBeLessThanOrEqual(30 * 60_000);
+    expect(await getAttemptClock(otherStudent.userId, id)).toBeNull();
+
+    // Через действие: студент из сессии; чужая попытка — closed.
+    session.userId = w.students[0].userId;
+    const viaAction = await attemptClockAction(id);
+    expect(viaAction.closed).toBe(false);
+    session.userId = w.students[1].userId;
+    expect(await attemptClockAction(id)).toEqual({ closed: true });
+    session.userId = w.students[0].userId;
+
+    // После дедлайна попытка «не идёт», хотя ещё не закрыта (сверка ничего не пишет).
+    await expire(id);
+    expect(await getAttemptClock(student.userId, id)).toEqual({ open: false, remainingMs: 0 });
+    expect((await prisma.examResult.findUniqueOrThrow({ where: { id } })).status).toBe("in_progress");
+    expect(await attemptClockAction(id)).toEqual({ closed: true });
   });
 });
 

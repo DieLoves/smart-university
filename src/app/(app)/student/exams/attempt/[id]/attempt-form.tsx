@@ -2,8 +2,9 @@
 
 /*
  * Прохождение попытки. Каждое изменение ответа сразу уходит на сервер (saveAnswerAction заменяет выбор по
- * вопросу целиком), поэтому перезагрузка страницы ничего не теряет. Серверные действия Next выполняет по
- * очереди: последнее изменение вопроса записывается последним, а «Завершить» — после всех сохранений.
+ * вопросу целиком), поэтому перезагрузка страницы ничего не теряет. Серверные действия клиент Next
+ * отправляет по одному (docs: 01-app/02-guides/server-actions.md, «Sequential dispatch on the client»):
+ * последнее изменение вопроса записывается последним, а «Завершить» — после всех сохранений.
  *
  * Время и дедлайн решает БД: после дедлайна она отклоняет ответ (SU_EXAM_CLOSED) — тогда показываем
  * «Время вышло» и завершаем попытку; таймер на нуле делает то же самое. Завершённую попытку страница
@@ -11,9 +12,10 @@
  */
 
 import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { CircleAlert, Clock } from "lucide-react";
 import { toast } from "sonner";
-import { finishAttemptAction, saveAnswerAction } from "@/server/exams/student-actions";
+import { attemptClockAction, finishAttemptAction, saveAnswerAction } from "@/server/exams/student-actions";
 import type { AttemptQuestion } from "@/server/exams/student";
 import { formErrorText } from "@/lib/form-errors";
 import { plural } from "@/lib/format";
@@ -58,6 +60,7 @@ export function AttemptForm({
   initialSelected: Record<number, number[]>;
   remainingMs: number;
 }) {
+  const router = useRouter();
   const [selected, setSelected] = useState(initialSelected);
   const [saveStatus, setSaveStatus] = useState<Record<number, SaveStatus>>({});
   const [timeOver, setTimeOver] = useState(false);
@@ -84,6 +87,14 @@ export function AttemptForm({
       setFinishing(false);
       setError(formErrorText(state) ?? "Не удалось завершить попытку");
     }
+  }
+
+  /** Сверка таймера с БД; попытка уже не идёт — перерисовать страницу с сервера (там будет результат). */
+  async function resyncClock(): Promise<number | null> {
+    const clock = await attemptClockAction(resultId);
+    if (!clock.closed) return clock.remainingMs;
+    router.refresh();
+    return null;
   }
 
   function expire() {
@@ -128,7 +139,7 @@ export function AttemptForm({
           Отвечено {questions.length - unanswered} из {questions.length}
         </p>
         <div className="flex items-center gap-4">
-          {timeOver ? null : <Timer remainingMs={remainingMs} onExpire={expire} />}
+          {timeOver ? null : <Timer remainingMs={remainingMs} onExpire={expire} resync={resyncClock} />}
           {unanswered > 0 ? (
             <AlertDialog>
               <AlertDialogTrigger render={finishButton} />

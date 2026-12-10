@@ -1,11 +1,12 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { requireRole } from "@/server/auth/session";
 import { parseDbError } from "@/server/db-errors";
 import { studentAction } from "@/server/role-action";
 import type { FormState } from "@/server/forms";
 import { attemptIdSchema, saveAnswerSchema, startExamSchema } from "./schemas";
-import { finishAttempt, saveAnswer, startExam } from "./student";
+import { finishAttempt, getAttemptClock, saveAnswer, startExam } from "./student";
 
 const LISTS = ["/student/exams", "/student/attempts", "/student"];
 
@@ -71,4 +72,19 @@ export async function finishAttemptAction(_prev: FormState, formData: FormData):
     success: "Попытка завершена",
     revalidate: typeof resultId === "string" && /^\d+$/.test(resultId) ? [...LISTS, attemptPath(resultId)] : LISTS,
   });
+}
+
+/** Ответ сверки таймера: сколько осталось по часам БД, или попытка уже не идёт (closed). */
+export type AttemptClock = { closed: false; remainingMs: number } | { closed: true };
+
+/**
+ * Сверка таймера, когда страница попытки снова на экране (назад/вперёд, повторный монтаж): Next хранит
+ * ушедшую страницу скрытой (<Activity>) и показывает её со старыми данными. Только чтение, студент — из
+ * сессии; чужая, несуществующая или уже закрытая попытка → closed (страница перерисуется с сервера).
+ */
+export async function attemptClockAction(resultId: number): Promise<AttemptClock> {
+  const user = await requireRole("student");
+  const parsed = attemptIdSchema.safeParse({ resultId: String(resultId) });
+  const clock = parsed.success ? await getAttemptClock(user.id, parsed.data.resultId) : null;
+  return clock?.open ? { closed: false, remainingMs: clock.remainingMs } : { closed: true };
 }
