@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { blankToUndefined, deleteSchema, intInRange, optionalId, requiredId, text } from "@/lib/form-fields";
+import { INT4_MAX } from "@/lib/ids";
 import { isIsoDate } from "@/lib/week";
 import { zonedTimeToUtc } from "@/lib/zoned-time";
 import { EXAM_KINDS, EXAM_LIMITS, QUESTION_TYPES } from "./constants";
@@ -124,6 +125,31 @@ export const moveQuestionSchema = z.object({
   direction: z.enum(["up", "down"], { error: "Не указано направление" }),
 });
 
+// ---------------------------------------------------------------- студент: прохождение
+
+/** Начать (или продолжить) попытку теста. */
+export const startExamSchema = z.object({ examId: requiredId("Не выбран тест") });
+
+/** Завершить попытку. */
+export const attemptIdSchema = z.object({ resultId: requiredId("Не выбрана попытка") });
+
+/**
+ * Выбор по одному вопросу целиком: answerIds — id вариантов через запятую ("12,15"), пусто — ответ
+ * снят. FormData приходит в rawForm как объект, где повторяющееся поле теряет значения, поэтому список
+ * передаётся одной строкой. Повторы отбрасываются.
+ */
+export const saveAnswerSchema = z.object({
+  resultId: requiredId("Не выбрана попытка"),
+  questionId: requiredId("Не выбран вопрос"),
+  answerIds: z
+    .string({ error: "Не выбран ответ" })
+    .trim()
+    .regex(/^(\d+(,\d+)*)?$/, "Не выбран ответ")
+    .transform((v) => [...new Set(v === "" ? [] : v.split(",").map(Number))])
+    .pipe(z.array(z.number().int().positive().max(INT4_MAX, "Не выбран ответ")).max(answerLimits.max, "Слишком много ответов")),
+});
+
+export type SaveAnswerInput = z.output<typeof saveAnswerSchema>;
 export type SaveExamInput = z.output<typeof saveExamSchema>;
 export type SaveQuestionInput = z.output<typeof saveQuestionSchema>;
 export type MoveDirection = z.output<typeof moveQuestionSchema>["direction"];
