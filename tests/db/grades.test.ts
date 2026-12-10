@@ -25,14 +25,19 @@ async function addGrade(
 let lessonSeq = 0;
 
 // Lessons of one course must not overlap (Task 6), so each gets its own day and a one-hour slot.
+// Only an administrator creates lessons (schedule write guard, 0012): the lesson is inserted as
+// the world's administrator and the caller's actor is restored afterwards.
 async function addLesson(c: PoolClient, w: World) {
   const day = 100 + lessonSeq++;
+  const prev = await c.query<{ v: string | null }>("SELECT current_setting('app.user_id', true) AS v");
+  await asActor(c, w.adminUserId);
   const { rows } = await c.query(
     `INSERT INTO schedule (course_id, classroom_id, starts_at, ends_at)
      VALUES ($1, $2, now() + make_interval(days => $3), now() + make_interval(days => $3, hours => 1))
      RETURNING id`,
     [w.course.id, w.classroom.id, day],
   );
+  await c.query("SELECT set_config('app.user_id', $1, true)", [prev.rows[0].v ?? ""]);
   return rows[0].id as number;
 }
 
@@ -395,7 +400,9 @@ describe("deleting grades and attendance (final review I2)", () => {
     });
   });
 
-  test("deleting a lesson cascades to its attendance for an admin, not for a student", async () => {
+  // Since 0012 a lesson with marks is not deleted at all (schedule write guard), so its
+  // attendance never disappears through the FK cascade — not for a student, not for an admin.
+  test("a lesson with attendance is not deleted, its attendance stays", async () => {
     await withTx(appPool, async (c) => {
       const w = await makeWorld(c);
       const lesson = await addLesson(c, w);
@@ -405,11 +412,11 @@ describe("deleting grades and attendance (final review I2)", () => {
         w.students[0].id,
       ]);
       await asActor(c, w.students[0].userId);
-      await refused(c, /SU_NOT_COURSE_TEACHER/, "DELETE FROM schedule WHERE id = $1", [lesson]);
+      await refused(c, /SU_FORBIDDEN/, "DELETE FROM schedule WHERE id = $1", [lesson]);
       await asActor(c, w.adminUserId);
-      await c.query("DELETE FROM schedule WHERE id = $1", [lesson]);
+      await refused(c, /SU_FORBIDDEN: у занятия есть отметки/, "DELETE FROM schedule WHERE id = $1", [lesson]);
       const { rows } = await c.query("SELECT 1 FROM attendance WHERE lesson_id = $1", [lesson]);
-      expect(rows).toEqual([]);
+      expect(rows).toHaveLength(1);
     });
   });
 });

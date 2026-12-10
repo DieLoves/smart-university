@@ -362,6 +362,8 @@ model Grade {
 
   // Не более одной итоговой оценки студента по курсу.
   @@unique([studentId, courseId], map: "grades_final_unique", where: raw("kind = 'final'"))
+  // Не более одной текущей оценки студента за занятие (ячейка журнала, 0012).
+  @@unique([lessonId, studentId], map: "grades_lesson_current_unique", where: raw("kind = 'current' AND lesson_id IS NOT NULL"))
   @@index([studentId, courseId], map: "grades_student_id_course_id_idx")
   @@index([courseId], map: "grades_course_id_idx")
   @@index([lessonId], map: "grades_lesson_id_idx")

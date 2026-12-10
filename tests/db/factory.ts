@@ -212,6 +212,7 @@ export async function removeWorlds(c: PoolClient, worlds: World[]): Promise<void
 
   const lessons = await ids("SELECT id FROM schedule WHERE course_id = ANY($1)", [courses]);
   const grades = await ids("SELECT id FROM grades WHERE course_id = ANY($1)", [courses]);
+  const attendance = await ids("SELECT id FROM attendance WHERE lesson_id = ANY($1)", [lessons]);
   const enrollments = await ids(
     "SELECT id FROM enrollments WHERE course_id = ANY($1) OR student_id = ANY($2)",
     [courses, students],
@@ -227,9 +228,9 @@ export async function removeWorlds(c: PoolClient, worlds: World[]): Promise<void
     `DELETE FROM audit_logs a
       USING (VALUES ('users', $1::int[]), ('students', $2::int[]), ('teachers', $3::int[]),
                     ('teacher_subjects', $4::int[]), ('enrollments', $5::int[]),
-                    ('schedule', $6::int[]), ('grades', $7::int[])) v(t, ids)
+                    ('schedule', $6::int[]), ('grades', $7::int[]), ('attendance', $8::int[])) v(t, ids)
       WHERE a.table_name = v.t AND a.record_id = ANY(v.ids)`,
-    [users, students, teachers, courses, enrollments, lessons, grades],
+    [users, students, teachers, courses, enrollments, lessons, grades, attendance],
   );
   await c.query("DELETE FROM attendance WHERE lesson_id = ANY($1)", [lessons]);
   await c.query("DELETE FROM grade_history WHERE course_id = ANY($1)", [courses]);

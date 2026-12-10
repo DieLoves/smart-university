@@ -75,6 +75,20 @@ describe("demo seed", () => {
     });
   }, SEED_TIMEOUT);
 
+  it("seed has no duplicate current grades per lesson", async () => {
+    await withTx(ownerPool, async (c) => {
+      await seedDemo(c);
+      expect(await count(c, "grades WHERE kind = 'current' AND lesson_id IS NOT NULL")).toBeGreaterThan(0);
+      expect(
+        await count(
+          c,
+          `(SELECT 1 FROM grades WHERE kind = 'current' AND lesson_id IS NOT NULL
+             GROUP BY lesson_id, student_id HAVING count(*) > 1) d`,
+        ),
+      ).toBe(0);
+    });
+  }, SEED_TIMEOUT);
+
   it("refuses to run on a non-empty database", async () => {
     await withTx(ownerPool, async (c) => {
       await seedDemo(c);
