@@ -694,6 +694,22 @@ describe("tests and exams engine", () => {
       await expect(addQuestion(c, w, exam)).rejects.toThrow(/SU_FORBIDDEN/);
     });
   });
+
+  test("unpublishing is refused once an attempt exists, allowed before (0014)", async () => {
+    await appTx(async (c, w) => {
+      const { exam } = await ready(c, w);
+      await asActor(c, w.teacher.userId);
+      await c.query(`UPDATE exams SET published_at = NULL WHERE id = $1`, [exam]);
+      await publish(c, w, exam);
+      await start(c, w.students[0].userId, exam);
+      await asActor(c, w.teacher.userId);
+      await rejects(
+        c,
+        () => c.query(`UPDATE exams SET published_at = NULL WHERE id = $1`, [exam]),
+        /SU_FORBIDDEN: по этому тесту уже есть попытки — снять его с публикации нельзя/,
+      );
+    });
+  });
 });
 
 // ---------------------------------------------------------------- final review fix wave (C, X5)

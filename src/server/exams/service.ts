@@ -120,19 +120,9 @@ export async function publishExam(actor: Actor, examId: number): Promise<void> {
   });
 }
 
-/**
- * Снимает публикацию. Пока есть хоть одна попытка, нельзя: у студентов остались результаты.
- * Блокировка теста берётся до проверки, чтобы попытка не началась между проверкой и записью.
- * Ошибка в формате SU_FORBIDDEN, как у правил БД: форма покажет её тем же путём.
- */
+/** Снимает публикацию. После первой попытки БД не даст (SU_FORBIDDEN, триггер exam_author_check). */
 export async function unpublishExam(actor: Actor, examId: number): Promise<void> {
   await withActor(actor, async (tx) => {
-    await lockExam(tx, examId);
-    const exam = await tx.exam.findUniqueOrThrow({ where: { id: examId }, select: { publishedAt: true } });
-    if (!exam.publishedAt) return;
-    if ((await tx.examResult.count({ where: { examId } })) > 0) {
-      throw new Error("SU_FORBIDDEN: по этому тесту уже есть попытки, снять публикацию нельзя");
-    }
     await tx.exam.update({ where: { id: examId }, data: { publishedAt: null } });
   });
 }
