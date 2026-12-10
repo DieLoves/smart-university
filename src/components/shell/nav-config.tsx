@@ -47,7 +47,7 @@ export const navConfig: Record<RoleCode, NavItem[]> = {
   ],
   teacher: [
     { href: "/teacher", label: "Обзор", icon: LayoutDashboard },
-    { href: "/teacher/schedule", label: "Моё расписание", icon: CalendarDays, soon: true },
+    { href: "/teacher/schedule", label: "Моё расписание", icon: CalendarDays },
     { href: "/teacher/courses", label: "Курсы и студенты", icon: Users, soon: true },
     { href: "/teacher/gradebook", label: "Журнал", icon: NotebookPen, soon: true },
     { href: "/teacher/exams", label: "Тесты и экзамены", icon: ClipboardCheck, soon: true },
@@ -55,7 +55,7 @@ export const navConfig: Record<RoleCode, NavItem[]> = {
   ],
   student: [
     { href: "/student", label: "Кабинет", icon: LayoutDashboard },
-    { href: "/student/schedule", label: "Расписание", icon: CalendarDays, soon: true },
+    { href: "/student/schedule", label: "Расписание", icon: CalendarDays },
     { href: "/student/grades", label: "Оценки и посещаемость", icon: Award, soon: true },
     { href: "/student/exams", label: "Экзамены", icon: ClipboardCheck, soon: true },
     { href: "/student/attempts", label: "История попыток", icon: History, soon: true },
