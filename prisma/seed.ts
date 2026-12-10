@@ -22,7 +22,6 @@ import {
   FACULTIES,
   GROUP_PLAN,
   LESSON_TOPICS,
-  PAIRS,
   PERIOD,
   POSITIONS,
   QUESTION_BANKS,
@@ -31,6 +30,7 @@ import {
   TZ_OFFSET,
   type QuestionSpec,
 } from "../src/server/seed-data";
+import { PAIRS } from "../src/lib/pairs";
 
 /** A pg Client or PoolClient: anything that can run a query. */
 export type Db = Pick<PoolClient, "query">;

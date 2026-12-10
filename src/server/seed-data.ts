@@ -63,15 +63,6 @@ export const DEPARTMENTS = [
 
 export const POSITIONS = ["ассистент", "старший преподаватель", "доцент", "профессор"] as const;
 
-/** Pair grid (local time, Asia/Almaty): [start, end] of five pairs a day. */
-export const PAIRS = [
-  ["09:00", "10:30"],
-  ["10:40", "12:10"],
-  ["12:50", "14:20"],
-  ["14:30", "16:00"],
-  ["16:10", "17:40"],
-] as const;
-
 /** Offset of Asia/Almaty (no DST since 2024). Matches settings.timezone from migration 0004. */
 export const TZ_OFFSET = "+05:00";
 
