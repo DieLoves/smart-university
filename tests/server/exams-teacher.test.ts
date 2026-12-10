@@ -162,8 +162,8 @@ describe("saveExam", () => {
   it("form action creates an exam and reports DB rules as a message", async () => {
     const fd = new FormData();
     for (const [k, v] of Object.entries({ courseId: w.course.id, kind: "exam", title: "Из формы", durationMin: 45, passPercent: 60, maxAttempts: 3, opensAt: "2030-01-02T10:00", closesAt: "2030-01-02T12:00" })) fd.set(k, String(v));
-    const created = await saveExamAction({}, fd);
-    expect(created, JSON.stringify(created)).toMatchObject({ ok: true });
+    // A new exam redirects to its builder (redirect() throws NEXT_REDIRECT with the target in the digest).
+    await expect(saveExamAction({}, fd)).rejects.toMatchObject({ digest: expect.stringMatching(/^NEXT_REDIRECT;.*;\/teacher\/exams\/\d+;/) });
     fd.set("courseId", String(w2.course.id));
     const denied = await saveExamAction({}, fd);
     expect(denied.ok).toBe(false);

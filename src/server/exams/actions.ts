@@ -1,5 +1,6 @@
 "use server";
 
+import { redirect } from "next/navigation";
 import { teacherAction } from "@/server/role-action";
 import type { FormState } from "@/server/forms";
 import { examIdSchema, moveQuestionSchema, questionIdSchema, saveExamSchema, saveQuestionSchema } from "./schemas";
@@ -8,16 +9,22 @@ import { deleteExam, deleteQuestion, moveQuestion, publishExam, saveExam, saveQu
 const REVALIDATE = ["/teacher/exams", "/student/exams"];
 
 export async function saveExamAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  return teacherAction({
+  const created: { id?: number } = {};
+  const state = await teacherAction({
     operation: "save",
     schema: saveExamSchema,
     formData,
     run: async (actor, data) => {
-      await saveExam(actor, data);
+      const id = await saveExam(actor, data);
+      if (data.examId === undefined) created.id = id;
     },
     success: "Тест сохранён",
     revalidate: REVALIDATE,
   });
+  // Новый тест сразу открывается в конструкторе; правка существующего возвращает обычный ответ формы.
+  // redirect() вне teacherAction: это «исключение»-переход, его нельзя перехватывать.
+  if (state.ok && created.id !== undefined) redirect(`/teacher/exams/${created.id}`);
+  return state;
 }
 
 export async function saveQuestionAction(_prev: FormState, formData: FormData): Promise<FormState> {
