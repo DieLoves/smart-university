@@ -26,7 +26,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         </Suspense>
       </AppSidebar>
       <SidebarInset className="min-w-0">
-        <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background/90 px-3 backdrop-blur-sm sm:px-4">
+        <header className="sticky top-0 z-10 flex h-14 print:hidden shrink-0 items-center gap-2 border-b bg-background/90 px-3 backdrop-blur-sm sm:px-4">
           <SidebarTrigger className="size-9" />
           <div className="md:hidden">
             <Brand />

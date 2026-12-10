@@ -41,7 +41,7 @@ export const navConfig: Record<RoleCode, NavItem[]> = {
     { href: "/admin/assignments", label: "Назначения", icon: Link2 },
     { href: "/admin/classrooms", label: "Аудитории", icon: DoorOpen },
     { href: "/admin/schedule", label: "Расписание", icon: CalendarRange },
-    { href: "/admin/reports", label: "Отчёты", icon: ChartColumn, soon: true },
+    { href: "/admin/reports", label: "Отчёты", icon: ChartColumn },
     { href: "/admin/audit", label: "Журнал входов и действий", icon: ScrollText },
     { href: "/admin/notifications", label: "Рассылка уведомлений", icon: Bell, soon: true },
   ],
