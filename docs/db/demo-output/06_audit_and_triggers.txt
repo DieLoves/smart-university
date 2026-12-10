@@ -1,0 +1,250 @@
+BEGIN;
+SELECT transaction_timestamp() AS txn_ts 
+
+=== 1. Журнал оценок и аудит: INSERT → UPDATE → DELETE оценки ===
+SET SESSION AUTHORIZATION su_app;
+SELECT set_config('app.user_id', '2', true) AS "актор: преподаватель курса 1 (user 2)";
++---------------------------------------+
+| актор: преподаватель курса 1 (user 2) |
++---------------------------------------+
+| 2                                     |
++---------------------------------------+
+(1 row)
+
+INSERT INTO grades (course_id, student_id, kind, value, comment, created_by)
+VALUES (1, 1, 'control', 3, 'демо: первая оценка', 2) RETURNING id AS demo_grade_id 
+UPDATE grades SET value = 4, comment = 'демо: пересдача' WHERE id = 48899;
+DELETE FROM grades WHERE id = 48899;
+RESET SESSION AUTHORIZATION;
+--- grade_history (старое и новое значение, кто изменил) ---
+SELECT operation AS "операция", old_value AS "было", new_value AS "стало",
+       old_comment AS "комментарий был", new_comment AS "комментарий стал", changed_by AS "кто (user)"
+  FROM grade_history WHERE grade_id = 48899 ORDER BY id;
++----------+--------+--------+---------------------+---------------------+------------+
+| операция |  было  | стало  |   комментарий был   |  комментарий стал   | кто (user) |
++----------+--------+--------+---------------------+---------------------+------------+
+| INSERT   | (null) |      3 | (null)              | демо: первая оценка |          2 |
+| UPDATE   |      3 |      4 | демо: первая оценка | демо: пересдача     |          2 |
+| DELETE   |      4 | (null) | демо: пересдача     | (null)              |          2 |
++----------+--------+--------+---------------------+---------------------+------------+
+(3 rows)
+
+--- audit_logs: те же три операции, актор и пользователь СУБД ---
+SELECT operation AS "операция", table_name AS "таблица", actor_user_id AS "актор (user)", db_user AS "пользователь БД",
+       old_data ->> 'value' AS "value было", new_data ->> 'value' AS "value стало"
+  FROM audit_logs
+ WHERE table_name = 'grades' AND record_id = 48899 AND created_at = '2026-12-10 12:02:50.9795+00'
+ ORDER BY id;
++----------+---------+--------------+-----------------+------------+-------------+
+| операция | таблица | актор (user) | пользователь БД | value было | value стало |
++----------+---------+--------------+-----------------+------------+-------------+
+| INSERT   | grades  |            2 | su_app          | (null)     | 3           |
+| UPDATE   | grades  |            2 | su_app          | 3          | 4           |
+| DELETE   | grades  |            2 | su_app          | 4          | (null)      |
++----------+---------+--------------+-----------------+------------+-------------+
+(3 rows)
+
+
+=== 2. Аудит работает и для логина преподавателя: актор определяется по teachers.db_login ===
+SET SESSION AUTHORIZATION t_demo1;
+SELECT id AS demo_att_id, status AS old_status FROM attendance WHERE lesson_id = 1 AND student_id = 1 
+UPDATE attendance SET status = CASE WHEN 'present' = 'absent' THEN 'present' ELSE 'absent' END
+ WHERE id = 1;
+RESET SESSION AUTHORIZATION;
+SELECT operation AS "операция", table_name AS "таблица", actor_user_id AS "актор (user)", db_user AS "пользователь БД",
+       old_data ->> 'status' AS "статус был", new_data ->> 'status' AS "статус стал"
+  FROM audit_logs WHERE table_name = 'attendance' AND record_id = 1 AND created_at = '2026-12-10 12:02:50.9795+00';
++----------+------------+--------------+-----------------+------------+-------------+
+| операция |  таблица   | актор (user) | пользователь БД | статус был | статус стал |
++----------+------------+--------------+-----------------+------------+-------------+
+| UPDATE   | attendance |            2 | t_demo1         | present    | absent      |
++----------+------------+--------------+-----------------+------------+-------------+
+(1 row)
+
+
+=== 3. Уведомление о низком среднем балле (триггер low_gpa_notify, порог — settings.gpa_threshold) ===
+SELECT value AS "порог GPA" FROM settings WHERE key = 'gpa_threshold';
++-----------+
+| порог GPA |
++-----------+
+| 3.0       |
++-----------+
+(1 row)
+
+SELECT id AS "студент", fn_student_gpa(id) AS "GPA до", user_id AS "user студента" FROM students WHERE id = 25;
++---------+--------+---------------+
+| студент | GPA до | user студента |
++---------+--------+---------------+
+|      25 |   2.48 |            38 |
++---------+--------+---------------+
+(1 row)
+
+SET SESSION AUTHORIZATION su_app;
+SELECT set_config('app.user_id', '2', true) AS "актор: преподаватель курса 1";
++------------------------------+
+| актор: преподаватель курса 1 |
++------------------------------+
+| 2                            |
++------------------------------+
+(1 row)
+
+INSERT INTO grades (course_id, student_id, kind, value, created_by) VALUES (1, 25, 'control', 2, 2);
+RESET SESSION AUTHORIZATION;
+SELECT fn_student_gpa(25) AS "GPA после двойки";
++------------------+
+| GPA после двойки |
++------------------+
+|             2.47 |
++------------------+
+(1 row)
+
+SELECT kind AS "тип", title AS "заголовок", body AS "текст", sender_user_id AS "от (user)"
+  FROM notifications WHERE recipient_user_id = 38 AND created_at = '2026-12-10 12:02:50.9795+00';
++---------+---------------------+----------------------------------------------------------------------------------+-----------+
+|   тип   |      заголовок      |                                      текст                                       | от (user) |
++---------+---------------------+----------------------------------------------------------------------------------+-----------+
+| low_gpa | Низкий средний балл | Ваш средний балл 2.47 ниже порога 3.00. Обратитесь к преподавателю или куратору. |         2 |
++---------+---------------------+----------------------------------------------------------------------------------+-----------+
+(1 row)
+
+--- вторая двойка подряд: повторное уведомление за 24 часа не создаётся ---
+SET SESSION AUTHORIZATION su_app;
+SELECT set_config('app.user_id', '2', true) AS "актор";
++-------+
+| актор |
++-------+
+| 2     |
++-------+
+(1 row)
+
+INSERT INTO grades (course_id, student_id, kind, value, created_by) VALUES (1, 25, 'control', 2, 2);
+RESET SESSION AUTHORIZATION;
+SELECT count(*) AS "уведомлений low_gpa в этой транзакции"
+  FROM notifications WHERE recipient_user_id = 38 AND kind = 'low_gpa' AND created_at = '2026-12-10 12:02:50.9795+00';
++---------------------------------------+
+| уведомлений low_gpa в этой транзакции |
++---------------------------------------+
+|                                     1 |
++---------------------------------------+
+(1 row)
+
+
+=== 4. Конфликты расписания (триггер trg_schedule_conflict): занятие 1 — курс 1, аудитория 1, 02.09.2026 12:50–14:20 по Алматы ===
+SET SESSION AUTHORIZATION su_admin;
+--- 4.1 тот же преподаватель в другой аудитории: преподаватель занят ---
+SAVEPOINT s;
+INSERT INTO schedule (course_id, classroom_id, starts_at, ends_at)
+VALUES (1, 2, '2026-09-02 08:00+00', '2026-09-02 09:00+00');
+psql:<stdin>:71: ERROR:  SU_SCHEDULE_TEACHER_BUSY: преподаватель занят: «Высшая математика», ИВТ-261, 02.09.2026 12:50–14:20
+CONTEXT:  PL/pgSQL function trg_schedule_conflict_fn() line 20 at RAISE
+ROLLBACK TO s;
+--- 4.2 другой курс и преподаватель, но та же аудитория: аудитория занята ---
+SAVEPOINT s;
+INSERT INTO schedule (course_id, classroom_id, starts_at, ends_at)
+VALUES (21, 1, '2026-09-02 08:00+00', '2026-09-02 09:00+00');
+psql:<stdin>:76: ERROR:  SU_SCHEDULE_ROOM_BUSY: аудитория «А-101» занята: «Высшая математика», ИВТ-261, 02.09.2026 12:50–14:20
+CONTEXT:  PL/pgSQL function trg_schedule_conflict_fn() line 38 at RAISE
+ROLLBACK TO s;
+--- 4.3 другой преподаватель и аудитория, но та же группа ИВТ-261: группа занята ---
+SAVEPOINT s;
+INSERT INTO schedule (course_id, classroom_id, starts_at, ends_at)
+VALUES (3, 3, '2026-09-02 08:00+00', '2026-09-02 09:00+00');
+psql:<stdin>:81: ERROR:  SU_SCHEDULE_GROUP_BUSY: группа занята: «Высшая математика», ИВТ-261, 02.09.2026 12:50–14:20
+CONTEXT:  PL/pgSQL function trg_schedule_conflict_fn() line 55 at RAISE
+ROLLBACK TO s;
+--- 4.4 свободное время: занятие создаётся ---
+INSERT INTO schedule (course_id, classroom_id, starts_at, ends_at)
+VALUES (21, 3, '2026-12-30 14:00+00', '2026-12-30 15:30+00') RETURNING id, course_id, classroom_id, starts_at;
++------+-----------+--------------+------------------------+
+|  id  | course_id | classroom_id |       starts_at        |
++------+-----------+--------------+------------------------+
+| 3754 |        21 |            3 | 2026-12-30 14:00:00+00 |
++------+-----------+--------------+------------------------+
+(1 row)
+
+RESET SESSION AUTHORIZATION;
+
+=== 5. Автозапись на курсы группы (триггеры trg_student_auto_enroll*, процедура sp_transfer_student) ===
+SET SESSION AUTHORIZATION su_app;
+SELECT set_config('app.user_id', '1', true) AS "актор: администратор (user 1)";
++-------------------------------+
+| актор: администратор (user 1) |
++-------------------------------+
+| 1                             |
++-------------------------------+
+(1 row)
+
+INSERT INTO students (group_id, last_name, first_name, birth_date, phone, email, card_no, admission_year)
+VALUES (1, 'Демонстрационный', 'Студент', '2006-01-01', '+7 700 111 22 33', 'demo-auto@example.com', 'DEMO-AUTO-1', 2026)
+RETURNING id AS demo_student_id 
+RESET SESSION AUTHORIZATION;
+--- новый студент группы ИВТ-261 сразу записан на все её курсы ---
+SELECT g.name AS "группа курса", count(*) AS "активных записей",
+       (SELECT count(*) FROM teacher_subjects ts2 WHERE ts2.group_id = g.id) AS "курсов у группы"
+  FROM enrollments e JOIN teacher_subjects ts ON ts.id = e.course_id JOIN groups g ON g.id = ts.group_id
+ WHERE e.student_id = 5071 AND e.status = 'active'
+ GROUP BY g.id, g.name;
++--------------+------------------+-----------------+
+| группа курса | активных записей | курсов у группы |
++--------------+------------------+-----------------+
+| ИВТ-261      |                4 |               4 |
++--------------+------------------+-----------------+
+(1 row)
+
+--- перевод в группу МН-251 (id 4): записи старой группы закрываются, новой — открываются ---
+SET SESSION AUTHORIZATION su_app;
+SELECT set_config('app.user_id', '1', true) AS "актор";
++-------+
+| актор |
++-------+
+| 1     |
++-------+
+(1 row)
+
+CALL sp_transfer_student(5071, 4);
+RESET SESSION AUTHORIZATION;
+SELECT g.name AS "группа курса", e.status AS "статус записи", count(*) AS "записей"
+  FROM enrollments e JOIN teacher_subjects ts ON ts.id = e.course_id JOIN groups g ON g.id = ts.group_id
+ WHERE e.student_id = 5071
+ GROUP BY g.name, e.status ORDER BY g.name, e.status;
++--------------+---------------+---------+
+| группа курса | статус записи | записей |
++--------------+---------------+---------+
+| ИВТ-261      | dropped       |       4 |
+| МН-251       | active        |       5 |
++--------------+---------------+---------+
+(2 rows)
+
+--- смена статуса студента попадает в student_status_history ---
+SET SESSION AUTHORIZATION su_app;
+SELECT set_config('app.user_id', '1', true) AS "актор";
++-------+
+| актор |
++-------+
+| 1     |
++-------+
+(1 row)
+
+UPDATE students SET status = 'academic_leave' WHERE id = 5071;
+RESET SESSION AUTHORIZATION;
+SELECT old_status AS "был", new_status AS "стал", changed_by AS "кто (user)" FROM student_status_history WHERE student_id = 5071;
++----------+----------------+------------+
+|   был    |      стал      | кто (user) |
++----------+----------------+------------+
+| studying | academic_leave |          1 |
++----------+----------------+------------+
+(1 row)
+
+ROLLBACK;
+
+=== Откат: следов демонстрации не осталось ===
+SELECT (SELECT count(*) FROM students WHERE card_no = 'DEMO-AUTO-1') AS "демо-студентов",
+       (SELECT count(*) FROM schedule WHERE starts_at = '2026-12-30 14:00+00') AS "демо-занятий",
+       (SELECT topic FROM schedule WHERE id = 1) AS "тема занятия 1";
++----------------+--------------+-----------------------------+
+| демо-студентов | демо-занятий |       тема занятия 1        |
++----------------+--------------+-----------------------------+
+|              0 |            0 | Введение и постановка задач |
++----------------+--------------+-----------------------------+
+(1 row)
+

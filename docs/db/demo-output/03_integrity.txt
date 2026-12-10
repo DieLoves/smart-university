@@ -1,0 +1,147 @@
+BEGIN;
+SELECT set_config('app.user_id', '1', true) AS "актор (администратор)";
++-----------------------+
+| актор (администратор) |
++-----------------------+
+| 1                     |
++-----------------------+
+(1 row)
+
+
+=== Сначала перечень ограничений таблицы students ===
+SELECT conname AS "Ограничение",
+       CASE contype WHEN 'p' THEN 'PRIMARY KEY' WHEN 'f' THEN 'FOREIGN KEY' WHEN 'u' THEN 'UNIQUE'
+                    WHEN 'c' THEN 'CHECK' END AS "Тип",
+       pg_get_constraintdef(oid) AS "Определение"
+  FROM pg_constraint WHERE conrelid = 'students'::regclass ORDER BY contype, conname;
++---------------------------+-------------+---------------------------------------------------------------------------------------------------------------+
+|        Ограничение        |     Тип     |                                                  Определение                                                  |
++---------------------------+-------------+---------------------------------------------------------------------------------------------------------------+
+| students_birth_date_check | CHECK       | CHECK ((birth_date < CURRENT_DATE))                                                                           |
+| students_status_check     | CHECK       | CHECK ((status = ANY (ARRAY['studying'::text, 'academic_leave'::text, 'expelled'::text, 'graduated'::text]))) |
+| students_group_id_fkey    | FOREIGN KEY | FOREIGN KEY (group_id) REFERENCES groups(id) ON UPDATE CASCADE ON DELETE RESTRICT                             |
+| students_user_id_fkey     | FOREIGN KEY | FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE CASCADE ON DELETE SET NULL                               |
+| students_pkey             | PRIMARY KEY | PRIMARY KEY (id)                                                                                              |
++---------------------------+-------------+---------------------------------------------------------------------------------------------------------------+
+(5 rows)
+
+
+=== 1. PRIMARY KEY: повторный id ===
+ОЖИДАЕТСЯ: duplicate key value violates unique constraint "faculties_pkey"
+SAVEPOINT s;
+INSERT INTO faculties (id, name, code) VALUES (1, 'Дубликат id', 'DUP');
+psql:<stdin>:23: ERROR:  duplicate key value violates unique constraint "faculties_pkey"
+DETAIL:  Key (id)=(1) already exists.
+ROLLBACK TO s;
+
+=== 2. FOREIGN KEY: ссылка на несуществующую группу ===
+ОЖИДАЕТСЯ: violates foreign key constraint "students_group_id_fkey"
+SAVEPOINT s;
+INSERT INTO students (group_id, last_name, first_name, birth_date, phone, email, card_no, admission_year)
+VALUES (999999, 'Тестов', 'Тест', '2005-01-01', '+7 700 000 00 00', 'fk-test@example.com', 'FK-TEST-1', 2026);
+psql:<stdin>:31: ERROR:  insert or update on table "students" violates foreign key constraint "students_group_id_fkey"
+DETAIL:  Key (group_id)=(999999) is not present in table "groups".
+ROLLBACK TO s;
+
+--- FOREIGN KEY: нельзя удалить группу, на которую ссылаются студенты (ON DELETE RESTRICT) ---
+ОЖИДАЕТСЯ: violates foreign key constraint "students_group_id_fkey" on table "students"
+SAVEPOINT s;
+DELETE FROM groups WHERE id = 1;
+psql:<stdin>:38: ERROR:  update or delete on table "groups" violates foreign key constraint "students_group_id_fkey" on table "students"
+DETAIL:  Key (id)=(1) is still referenced from table "students".
+ROLLBACK TO s;
+
+=== 3. UNIQUE: номер студенческого билета и email преподавателя ===
+ОЖИДАЕТСЯ: duplicate key value violates unique constraint "students_card_no_key"
+SAVEPOINT s;
+INSERT INTO students (group_id, last_name, first_name, birth_date, phone, email, card_no, admission_year)
+SELECT group_id, 'Тестов', 'Тест', '2005-01-01', '+7 700 000 00 00', 'u-test@example.com', card_no, 2026
+  FROM students WHERE id = 1;
+psql:<stdin>:47: ERROR:  duplicate key value violates unique constraint "students_card_no_key"
+DETAIL:  Key (card_no)=(SU-2026-10001) already exists.
+ROLLBACK TO s;
+ОЖИДАЕТСЯ: duplicate key value violates unique constraint "teachers_email_key"
+SAVEPOINT s;
+UPDATE teachers SET email = (SELECT email FROM teachers WHERE id = 2) WHERE id = 1;
+psql:<stdin>:52: ERROR:  duplicate key value violates unique constraint "teachers_email_key"
+DETAIL:  Key (email)=(teacher2@university.smartuni.local) already exists.
+ROLLBACK TO s;
+
+--- UNIQUE (составной): запись студента на курс дважды ---
+ОЖИДАЕТСЯ: duplicate key value violates unique constraint "enrollments_student_id_course_id_key"
+SAVEPOINT s;
+INSERT INTO enrollments (student_id, course_id) VALUES (1, 1);
+psql:<stdin>:59: ERROR:  duplicate key value violates unique constraint "enrollments_student_id_course_id_key"
+DETAIL:  Key (student_id, course_id)=(1, 1) already exists.
+ROLLBACK TO s;
+
+=== 4. CHECK: оценка вне диапазона 2..5 ===
+ОЖИДАЕТСЯ: violates check constraint "grades_value_check"
+SAVEPOINT s;
+INSERT INTO grades (course_id, student_id, kind, value, created_by) VALUES (1, 1, 'control', 7, 2);
+psql:<stdin>:66: ERROR:  new row for relation "grades" violates check constraint "grades_value_check"
+DETAIL:  Failing row contains (48896, 1, 1, null, control, 7, null, null, 2, 2026-12-10 12:02:38.975975+00, 2026-12-10 12:02:38.975975+00).
+ROLLBACK TO s;
+
+--- CHECK: статус студента вне списка ---
+ОЖИДАЕТСЯ: violates check constraint "students_status_check"
+SAVEPOINT s;
+UPDATE students SET status = 'unknown' WHERE id = 1;
+psql:<stdin>:73: ERROR:  new row for relation "students" violates check constraint "students_status_check"
+DETAIL:  Failing row contains (1, 14, 1, Степанова, Елена, Вячеславовна, 2006-04-04, +77022000000, student1@students.smartuni.local, SU-2026-10001, 2026, unknown, null, 2026-11-20 07:33:03.098131+00, 2026-12-10 12:02:38.975975+00).
+ROLLBACK TO s;
+
+--- CHECK: дата рождения в будущем ---
+ОЖИДАЕТСЯ: violates check constraint "students_birth_date_check"
+SAVEPOINT s;
+UPDATE students SET birth_date = CURRENT_DATE + 1 WHERE id = 1;
+psql:<stdin>:80: ERROR:  new row for relation "students" violates check constraint "students_birth_date_check"
+DETAIL:  Failing row contains (1, 14, 1, Степанова, Елена, Вячеславовна, 2026-12-11, +77022000000, student1@students.smartuni.local, SU-2026-10001, 2026, studying, null, 2026-11-20 07:33:03.098131+00, 2026-12-10 12:02:38.975975+00).
+ROLLBACK TO s;
+
+--- CHECK: занятие заканчивается раньше начала ---
+ОЖИДАЕТСЯ: violates check constraint "schedule_ends_after_start"
+SAVEPOINT s;
+UPDATE schedule SET ends_at = starts_at - interval '1 hour' WHERE id = 1;
+psql:<stdin>:87: ERROR:  new row for relation "schedule" violates check constraint "schedule_ends_after_start"
+DETAIL:  Failing row contains (1, 1, 1, 2026-09-02 07:50:00+00, 2026-09-02 06:50:00+00, Введение и постановка задач).
+ROLLBACK TO s;
+
+--- CHECK: email пользователя только в нижнем регистре ---
+ОЖИДАЕТСЯ: violates check constraint "users_email_lowercase_check"
+SAVEPOINT s;
+UPDATE users SET email = upper(email) WHERE id = 1;
+psql:<stdin>:94: ERROR:  new row for relation "users" violates check constraint "users_email_lowercase_check"
+DETAIL:  Failing row contains (1, ADMIN@SMARTUNI.LOCAL, $argon2id$v=19$m=19456,t=2,p=1$j2YmCorf0S1m5o/Tc6TIlA$KpERFbKZ/V..., 1, active, Администратор системы, null, 2026-11-20 07:33:03.098131+00, 2026-12-10 12:02:38.975975+00).
+ROLLBACK TO s;
+
+=== 5. NOT NULL: обязательное поле не заполнено ===
+ОЖИДАЕТСЯ: null value in column "last_name" of relation "students" violates not-null constraint
+SAVEPOINT s;
+INSERT INTO students (group_id, last_name, first_name, birth_date, phone, email, card_no, admission_year)
+VALUES (1, NULL, 'Тест', '2005-01-01', '+7 700 000 00 00', 'nn-test@example.com', 'NN-TEST-1', 2026);
+psql:<stdin>:102: ERROR:  null value in column "last_name" of relation "students" violates not-null constraint
+DETAIL:  Failing row contains (5070, null, 1, null, Тест, null, 2005-01-01, +7 700 000 00 00, nn-test@example.com, NN-TEST-1, 2026, studying, null, 2026-12-10 12:02:38.975975+00, 2026-12-10 12:02:38.975975+00).
+ROLLBACK TO s;
+
+=== 6. Частичные уникальные индексы: две итоговые оценки по курсу ===
+ОЖИДАЕТСЯ: duplicate key value violates unique constraint "grades_final_unique"
+SAVEPOINT s;
+INSERT INTO grades (course_id, student_id, kind, value, created_by) VALUES (1, 1, 'final', 4, 2);
+SAVEPOINT s2;
+INSERT INTO grades (course_id, student_id, kind, value, created_by) VALUES (1, 1, 'final', 5, 2);
+psql:<stdin>:111: ERROR:  duplicate key value violates unique constraint "grades_final_unique"
+DETAIL:  Key (student_id, course_id)=(1, 1) already exists.
+ROLLBACK TO s2;
+ROLLBACK TO s;
+
+=== Итог: данные не изменены ===
+ROLLBACK;
+SELECT count(*) AS "студентов" FROM students;
++-----------+
+| студентов |
++-----------+
+|      5060 |
++-----------+
+(1 row)
+
