@@ -1,7 +1,8 @@
 "use client";
 
 import { useRef } from "react";
-import { ChevronsUpDown, LogOut } from "lucide-react";
+import Link from "next/link";
+import { ChevronsUpDown, LogOut, UserRound } from "lucide-react";
 import { logoutAction } from "@/server/auth/actions";
 import type { RoleCode } from "@/server/db";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -58,6 +59,10 @@ export function UserMenu({ displayName, email, role }: UserMenuProps) {
             </DropdownMenuLabel>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
+          <DropdownMenuItem render={<Link href="/profile" />}>
+            <UserRound aria-hidden />
+            Профиль
+          </DropdownMenuItem>
           <DropdownMenuItem onClick={() => logoutForm.current?.requestSubmit()}>
             <LogOut aria-hidden />
             Выйти

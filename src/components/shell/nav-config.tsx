@@ -33,7 +33,7 @@ export type NavItem = {
 export const navConfig: Record<RoleCode, NavItem[]> = {
   admin: [
     { href: "/admin", label: "Обзор", icon: LayoutDashboard },
-    { href: "/admin/users", label: "Пользователи", icon: UserCheck, soon: true },
+    { href: "/admin/users", label: "Пользователи", icon: UserCheck },
     { href: "/admin/students", label: "Студенты", icon: GraduationCap },
     { href: "/admin/teachers", label: "Преподаватели", icon: Presentation },
     { href: "/admin/structure", label: "Структура", icon: Network },

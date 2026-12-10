@@ -173,16 +173,26 @@ export async function resetPassword(token: string, newPassword: string): Promise
   });
 }
 
-/** The authenticated user changes his own password; the audit trail records him as the actor. */
+/**
+ * The authenticated user changes his own password; the audit trail records him as the actor.
+ * Every session except the current one (keepToken) ends: a stolen session does not survive the change.
+ * Without keepToken all sessions end.
+ */
 export async function changePassword(
   actor: Actor,
   oldPassword: string,
   newPassword: string,
+  keepToken?: string,
 ): Promise<"ok" | "wrong_password"> {
   const user = await prisma.user.findUniqueOrThrow({ where: { id: actor.userId } });
   if (!(await verifyPassword(user.passwordHash, oldPassword))) return "wrong_password";
   const passwordHash = await hashPassword(newPassword);
-  await withActor(actor, (tx) => tx.user.update({ where: { id: actor.userId }, data: { passwordHash } }));
+  await withActor(actor, async (tx) => {
+    await tx.user.update({ where: { id: actor.userId }, data: { passwordHash } });
+    await tx.session.deleteMany({
+      where: { userId: actor.userId, ...(keepToken ? { tokenHash: { not: hashToken(keepToken) } } : {}) },
+    });
+  });
   return "ok";
 }
 
