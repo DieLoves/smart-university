@@ -58,10 +58,21 @@ describe("schedule write guard (0012)", () => {
       await refused(c, /SU_FORBIDDEN/, insertLesson(w));
     }));
 
+  test("teacher insert gets the schedule-specific message", () =>
+    withTx(appPool, async (c) => {
+      const w = await makeWorld(c);
+      await asActor(c, w.teacher.userId);
+      await refused(
+        c,
+        /SU_FORBIDDEN: расписание \(добавлять и удалять занятия\) меняет только администратор/,
+        insertLesson(w),
+      );
+    }));
+
   test("su_app without an actor cannot insert a lesson", () =>
     withTx(appPool, async (c) => {
       const w = await makeWorld(c);
-      await refused(c, /SU_FORBIDDEN/, insertLesson(w));
+      await refused(c, /SU_NO_ACTOR/, insertLesson(w));
     }));
 
   test("teacher of the course updates topic", () =>
@@ -88,6 +99,23 @@ describe("schedule write guard (0012)", () => {
         "UPDATE schedule SET classroom_id = $2, topic = 'Тема 2' WHERE id = $1",
         [lesson, w.otherClassroom.id],
       ]);
+    }));
+
+  test("teacher moving own lesson into an occupied slot gets SU_FORBIDDEN, not SU_SCHEDULE_*", () =>
+    withTx(appPool, async (c) => {
+      const w = await makeWorld(c);
+      const lesson = await addLesson(c, w);
+      const busy = await addLesson(c, w);
+      await asActor(c, w.teacher.userId);
+      const move: Stmt = [
+        `UPDATE schedule l SET starts_at = b.starts_at, ends_at = b.ends_at
+           FROM schedule b WHERE l.id = $1 AND b.id = $2`,
+        [lesson, busy],
+      ];
+      await refused(c, /SU_FORBIDDEN: преподаватель может менять только тему занятия/, move);
+      // The slot really is occupied: the administrator gets the conflict.
+      await asActor(c, w.adminUserId);
+      await refused(c, /SU_SCHEDULE_/, move);
     }));
 
   test("teacher of another course cannot update topic", () =>
