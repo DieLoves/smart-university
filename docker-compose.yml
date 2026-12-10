@@ -8,7 +8,8 @@ services:
       POSTGRES_PASSWORD: ${SU_OWNER_PASSWORD:?set SU_OWNER_PASSWORD in .env}
       POSTGRES_DB: smartuni
     ports:
-      - "127.0.0.1:5433:5432"
+      # 127.0.0.1 by default; the server behind the Vercel site sets SU_DB_BIND=0.0.0.0 (docs/deploy-vercel.md)
+      - "${SU_DB_BIND:-127.0.0.1}:5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./db/docker-init:/docker-entrypoint-initdb.d:ro

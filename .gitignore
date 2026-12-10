@@ -52,3 +52,6 @@ next-env.d.ts
 
 # git worktrees for parallel work
 /.worktrees/
+
+# DB TLS CA copied from the server (public cert, not a secret; regenerate with scripts/db-remote-access.sh)
+/db/ssl/

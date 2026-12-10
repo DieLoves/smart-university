@@ -7,7 +7,11 @@ export type Actor = { userId: number; role: RoleCode };
 function createClient(): PrismaClient {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw new Error("DATABASE_URL is not set (see .env.example)");
-  return new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+  // Remote database (the site on Vercel → PostgreSQL on the server): TLS with the server certificate
+  // checked against our own CA (PEM in DATABASE_CA, see docs/deploy-vercel.md). Locally it is unset.
+  const ca = process.env.DATABASE_CA?.replace(/\\n/g, "\n");
+  const ssl = ca ? { ca, rejectUnauthorized: true } : undefined;
+  return new PrismaClient({ adapter: new PrismaPg({ connectionString, ssl }) });
 }
 
 // One client per process, also across dev-server module reloads.
