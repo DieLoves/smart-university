@@ -1,5 +1,7 @@
 # Smart University — Волна 3: расписание, журнал, тесты и экзамены — план реализации
 
+> **Статус: ЗАВЕРШЁН (2026-12-10).** Задачи 1–13 и страницы F05/F06/F07 сделаны. Ограничение «одна миграция» ослаблено по ходу волны: кроме `0012` добавлены `0013_schedule_guard_order` (порядок проверок guard расписания) и `0014_exam_unpublish_guard` (запрет снимать с публикации тест с попытками). Перенос в следующие волны — в конце файла, раздел «Перенесено из волны 3».
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** администратор составляет расписание и видит конфликты, преподаватель ведёт журнал (оценки, посещаемость, история ячейки, должники) и составляет тесты, студент видит своё расписание, оценки, проходит тест с таймером и смотрит историю попыток. Каждое правило проверяет БД.
@@ -50,20 +52,20 @@
 - `roleAction<S>(role: RoleCode, opts)` с тем же контрактом, что сейчас у `adminAction` (operation, unique, revalidate, success; `run(actor, data)` получает `Actor` с ролью из сессии). Плюс `adminAction = (opts) => roleAction("admin", opts)`, `teacherAction`, `studentAction`.
 - `clampPage(page: number, total: number, pageSize: number): number`
 
-- [ ] **Step 1:** Тесты: `tests/server/control-forms.test.ts` — `CONTROL_FORMS equals the values of CHECK curriculum_subjects_control_form_check` (прочитать CHECK из `pg_constraint`); `tests/server/form-fields.test.ts` — `requiredId rejects 0, negative, > INT4_MAX and blank`, `optionalId maps blank to undefined`; `clampPage` — `page beyond last → last`, `0 → 1`, `total 0 → 1`.
-- [ ] **Step 2:** Запустить и убедиться, что они падают. Затем реализовать и перевести все вхождения. Клиентские модули не импортируют zod: проверка `grep -rln "from \"zod\"" src/app src/components` выводит только файлы с `"use server"` или серверные модули.
-- [ ] **Step 3:** Разобраться с предупреждением Base UI «uncontrolled Select default value» (в консоли e2e или при рендере диалога) и устранить его в общем `SelectField`. Если оно не воспроизводится, записать это в отчёт.
-- [ ] **Step 4:** `bun run typecheck && bun run lint && bun run test` чистые; `bun run e2e` зелёный (поведение админки не менялось).
-- [ ] **Step 5:** Commit `refactor: shared SelectField, form-field helpers, roleAction (wave 2 carry-over)`.
+- [x] **Step 1:** Тесты: `tests/server/control-forms.test.ts` — `CONTROL_FORMS equals the values of CHECK curriculum_subjects_control_form_check` (прочитать CHECK из `pg_constraint`); `tests/server/form-fields.test.ts` — `requiredId rejects 0, negative, > INT4_MAX and blank`, `optionalId maps blank to undefined`; `clampPage` — `page beyond last → last`, `0 → 1`, `total 0 → 1`.
+- [x] **Step 2:** Запустить и убедиться, что они падают. Затем реализовать и перевести все вхождения. Клиентские модули не импортируют zod: проверка `grep -rln "from \"zod\"" src/app src/components` выводит только файлы с `"use server"` или серверные модули.
+- [x] **Step 3:** Разобраться с предупреждением Base UI «uncontrolled Select default value» (в консоли e2e или при рендере диалога) и устранить его в общем `SelectField`. Если оно не воспроизводится, записать это в отчёт.
+- [x] **Step 4:** `bun run typecheck && bun run lint && bun run test` чистые; `bun run e2e` зелёный (поведение админки не менялось).
+- [x] **Step 5:** Commit `refactor: shared SelectField, form-field helpers, roleAction (wave 2 carry-over)`.
 
 ### Task 2: Мелкие правки админки (перенос M5, M7, M12, M14 из волны 2)
 
 **Files:** Modify: `src/app/(app)/admin/students/[id]/status-dialog.tsx`, `transfer-dialog.tsx`, `src/app/(app)/admin/assignments/*` (диалог замены преподавателя), выбор специальности в `structure/group-dialog.tsx`, `src/server/students/queries.ts` (ключ долгов, история перевода), `src/components/common/filter-bar.tsx`; тесты рядом с существующими (`tests/server/students.test.ts`, e2e при необходимости).
 
-- [ ] **Step 1:** Тесты: `status dialog does not offer the current status` / `service rejects status equal to current` (сообщение «Статус не изменился» под полем, без записи в историю); то же для «преподаватель не изменился» в назначениях; `debts keyed by courseId:reason` (два долга одного курса — две строки без дублей ключа React); `transfer history uses old_value/new_value` (без разбора `' > '`); `FilterBar ignores a URL value that is not in options` (показывает «Все»).
-- [ ] **Step 2:** Реализовать. Выбор специальности показывает `код · название`.
-- [ ] **Step 3:** typecheck/lint/test чистые; `bun run e2e` зелёный.
-- [ ] **Step 4:** Commit `fix(admin): no-op status/teacher changes, specialty labels, debt keys, filter values`.
+- [x] **Step 1:** Тесты: `status dialog does not offer the current status` / `service rejects status equal to current` (сообщение «Статус не изменился» под полем, без записи в историю); то же для «преподаватель не изменился» в назначениях; `debts keyed by courseId:reason` (два долга одного курса — две строки без дублей ключа React); `transfer history uses old_value/new_value` (без разбора `' > '`); `FilterBar ignores a URL value that is not in options` (показывает «Все»).
+- [x] **Step 2:** Реализовать. Выбор специальности показывает `код · название`.
+- [x] **Step 3:** typecheck/lint/test чистые; `bun run e2e` зелёный.
+- [x] **Step 4:** Commit `fix(admin): no-op status/teacher changes, specialty labels, debt keys, filter values`.
 
 ### Task 3: Миграция 0012 — правила расписания и журнала в БД
 
@@ -81,10 +83,10 @@
 - `grade_history_row()`: UPDATE, у которого не изменились ни `value`, ни `comment`, историю не пишет (`CREATE OR REPLACE`, остальное как было).
 - Уникальность текущей оценки за занятие: `CREATE UNIQUE INDEX grades_lesson_current_unique ON grades (lesson_id, student_id) WHERE kind = 'current' AND lesson_id IS NOT NULL` + `@@unique(..., map:, where: raw(...))` в схеме. Перед этим проверить дубли в демо-seed и нагрузочном seed. Если они есть, исправить seed, а не убирать индекс.
 
-- [ ] **Step 1:** Тесты (`appPool`, акторы из `tests/db/factory.ts`): `admin inserts and deletes a lesson`; `teacher cannot insert a lesson` → SU_FORBIDDEN; `teacher of the course updates topic`; `teacher cannot move own lesson (starts_at)` → SU_FORBIDDEN; `teacher of another course cannot update topic` → SU_FORBIDDEN; `lesson with attendance cannot be deleted`; `lesson without marks is deleted`; `attendance insert/update/delete writes audit_log rows`; `comment-only update sends no low_gpa notification`; `same-value update writes no grade_history row`; `second current grade for the same lesson and student violates grades_lesson_current_unique`; `seed has no duplicate current grades per lesson` (через `tests/db/seed.test.ts`).
-- [ ] **Step 2:** FAIL → миграция → `bun run db:test:reset` (или как требует `tests/db/setup.ts`) → PASS. Применить к dev-БД `bun run db:migrate`. `migrate diff` пуст на обеих БД.
-- [ ] **Step 3:** Весь `bun run test` зелёный (старые тесты расписания и оценок могли писать занятия не админом — привести их акторов в соответствие с правилом, а не ослаблять правило).
-- [ ] **Step 4:** Commit `feat(db): schedule write guard, attendance audit, quieter grade triggers (0012)`.
+- [x] **Step 1:** Тесты (`appPool`, акторы из `tests/db/factory.ts`): `admin inserts and deletes a lesson`; `teacher cannot insert a lesson` → SU_FORBIDDEN; `teacher of the course updates topic`; `teacher cannot move own lesson (starts_at)` → SU_FORBIDDEN; `teacher of another course cannot update topic` → SU_FORBIDDEN; `lesson with attendance cannot be deleted`; `lesson without marks is deleted`; `attendance insert/update/delete writes audit_log rows`; `comment-only update sends no low_gpa notification`; `same-value update writes no grade_history row`; `second current grade for the same lesson and student violates grades_lesson_current_unique`; `seed has no duplicate current grades per lesson` (через `tests/db/seed.test.ts`).
+- [x] **Step 2:** FAIL → миграция → `bun run db:test:reset` (или как требует `tests/db/setup.ts`) → PASS. Применить к dev-БД `bun run db:migrate`. `migrate diff` пуст на обеих БД.
+- [x] **Step 3:** Весь `bun run test` зелёный (старые тесты расписания и оценок могли писать занятия не админом — привести их акторов в соответствие с правилом, а не ослаблять правило).
+- [x] **Step 4:** Commit `feat(db): schedule write guard, attendance audit, quieter grade triggers (0012)`.
 
 ### Task 4: Расписание — сервер и недельная сетка
 
@@ -103,9 +105,9 @@
 - `service.ts`: `createLesson(actor, { courseId, classroomId, date, pair, topic? })`, `updateLesson(actor, { lessonId, classroomId, date, pair, topic? })`, `deleteLesson(actor, lessonId)`.
 - `actions.ts`: `createLessonAction`, `updateLessonAction`, `deleteLessonAction` через `adminAction`; `revalidate: ["/admin/schedule", "/teacher/schedule", "/student/schedule"]`. Коды `SU_SCHEDULE_*` показываются общим Alert с текстом БД.
 
-- [ ] **Step 1:** Тесты: `parseWeek` (`garbage → current Monday`, `Wednesday → its Monday`, граница недели в Алматы: воскресенье 23:30 местного — ещё та же неделя); `pairOf(09:00 local) → 0`, `pairOf(08:00) → null`; `getWeek by group returns only that group's lessons inside the week`, тот же тест для teacher и room; `createLesson conflicting with a teacher's lesson → SU_SCHEDULE_TEACHER_BUSY`, `room busy`, `group busy`; `moving a lesson to the next pair does not conflict with itself`; `deleteLesson with attendance → refused`; `teacher actor cannot createLesson` (DB guard).
-- [ ] **Step 2:** FAIL → реализация → PASS; typecheck/lint.
-- [ ] **Step 3:** Commit `feat(schedule): week queries, pair grid and lesson write actions`.
+- [x] **Step 1:** Тесты: `parseWeek` (`garbage → current Monday`, `Wednesday → its Monday`, граница недели в Алматы: воскресенье 23:30 местного — ещё та же неделя); `pairOf(09:00 local) → 0`, `pairOf(08:00) → null`; `getWeek by group returns only that group's lessons inside the week`, тот же тест для teacher и room; `createLesson conflicting with a teacher's lesson → SU_SCHEDULE_TEACHER_BUSY`, `room busy`, `group busy`; `moving a lesson to the next pair does not conflict with itself`; `deleteLesson with attendance → refused`; `teacher actor cannot createLesson` (DB guard).
+- [x] **Step 2:** FAIL → реализация → PASS; typecheck/lint.
+- [x] **Step 3:** Commit `feat(schedule): week queries, pair grid and lesson write actions`.
 
 ### Task 5: Расписание администратора — эталон сетки и переключатель (F05)
 
@@ -113,13 +115,13 @@
 
 **Interfaces — Consumes:** Task 4 целиком. **Produces:** `WeekGrid({ lessons, week, view, renderActions? })` и `WeekNav({ week, basePath, params })` — их переиспользуют Task 6 и Task 10.
 
-- [ ] **Step 1:** Страница `/admin/schedule?view=group&id=…&week=…`:
+- [x] **Step 1:** Страница `/admin/schedule?view=group&id=…&week=…`:
   - переключатель вида (вкладки «Группа / Преподаватель / Аудитория») и выбор объекта (`SelectField`), всё в URL;
   - без `id` берётся первая группа;
   - кнопка «Добавить занятие» открывает диалог: курс, аудитория, дата, пара, тема;
   - у карточки занятия есть «Изменить» (перенос: дата, пара, аудитория, тема) и «Удалить» (`ConfirmAction`);
   - если `getWeekConflicts` не пуст, сверху баннер «Найдены пересечения» со списком.
-- [ ] **Step 2:** e2e `admin-schedule.spec.ts` (smoke из спеки: «админ — создать занятие с конфликтом»):
+- [x] **Step 2:** e2e `admin-schedule.spec.ts` (smoke из спеки: «админ — создать занятие с конфликтом»):
   - выбрать группу и неделю с занятиями;
   - добавить занятие в слот, где у преподавателя уже есть пара → текст «SU_SCHEDULE_TEACHER_BUSY…» в Alert диалога, введённое сохранилось;
   - выбрать свободный слот → toast, карточка в сетке;
@@ -127,17 +129,17 @@
   - удалить;
   - самоочистка в `finally`;
   - `?week=abc` → текущая неделя.
-- [ ] **Step 3:** typecheck/lint/test; `bun run e2e` зелёный.
-- [ ] **Step 4:** Commit `feat(admin): schedule week grid with view switcher and lesson dialogs (F05)`.
+- [x] **Step 3:** typecheck/lint/test; `bun run e2e` зелёный.
+- [x] **Step 4:** Commit `feat(admin): schedule week grid with view switcher and lesson dialogs (F05)`.
 
 ### Task 6: Расписание преподавателя и студента
 
 **Files:** Create: `src/app/(app)/teacher/schedule/page.tsx`, `src/app/(app)/student/schedule/page.tsx`, `src/server/schedule/my-week.ts` (`getMyWeek(user, week)`: учитель → `teacher_id` по `user_id`; студент → группа по `students.user_id`; нет карточки → `null`), `tests/server/my-week.test.ts`, `e2e/my-schedule.spec.ts`. Modify: `nav-config.tsx` (убрать `soon` у «Моё расписание» и «Расписание» студента).
 
-- [ ] **Step 1:** Тесты: `teacher sees only own lessons`, `student sees own group's lessons`, `archived student sees no lessons` (или EmptyState-причину), `user without card → null`.
-- [ ] **Step 2:** Страницы на `WeekGrid` + `WeekNav`, только чтение. Пустая неделя → `EmptyState` «На этой неделе занятий нет» со ссылкой на следующую неделю. Без карточки → `EmptyState`, как на дашборде.
-- [ ] **Step 3:** e2e: преподаватель `teacher@smartuni.local` и студент `student@smartuni.local` видят на текущей неделе хотя бы одно занятие (демо-seed покрывает текущий семестр) и листают неделю вперёд-назад.
-- [ ] **Step 4:** Commit `feat(schedule): teacher and student week pages`.
+- [x] **Step 1:** Тесты: `teacher sees only own lessons`, `student sees own group's lessons`, `archived student sees no lessons` (или EmptyState-причину), `user without card → null`.
+- [x] **Step 2:** Страницы на `WeekGrid` + `WeekNav`, только чтение. Пустая неделя → `EmptyState` «На этой неделе занятий нет» со ссылкой на следующую неделю. Без карточки → `EmptyState`, как на дашборде.
+- [x] **Step 3:** e2e: преподаватель `teacher@smartuni.local` и студент `student@smartuni.local` видят на текущей неделе хотя бы одно занятие (демо-seed покрывает текущий семестр) и листают неделю вперёд-назад.
+- [x] **Step 4:** Commit `feat(schedule): teacher and student week pages`.
 
 ### Task 7: Журнал — сервер
 
@@ -152,7 +154,7 @@
 - `setLessonTopic(actor, { lessonId, topic })`.
 - `actions.ts`: `saveCellAction`, `setLessonTopicAction` через `teacherAction`; `revalidate: ["/teacher/gradebook", "/teacher/courses", "/student/grades", "/student"]`.
 
-- [ ] **Step 1:** Тесты:
+- [x] **Step 1:** Тесты:
   - `saveCell writes grade and attendance in one transaction`;
   - `saveCell with attendance none deletes the mark`;
   - `same cell saved twice writes no extra history`;
@@ -162,15 +164,15 @@
   - `getGradebook of a foreign course → null`;
   - `history shows grade 3 → 4 and attendance absent → late in time order`;
   - `debt flag follows v_academic_debts`.
-- [ ] **Step 2:** FAIL → реализация → PASS.
-- [ ] **Step 3:** Commit `feat(journal): gradebook queries, cell save with history`.
+- [x] **Step 2:** FAIL → реализация → PASS.
+- [x] **Step 3:** Commit `feat(journal): gradebook queries, cell save with history`.
 
 ### Task 8: Курсы и журнал преподавателя (UI)
 
 **Files:** Create: `src/app/(app)/teacher/courses/page.tsx`, `src/app/(app)/teacher/courses/[id]/page.tsx` (+ `not-found.tsx`), `src/app/(app)/teacher/gradebook/{page.tsx,gradebook-grid.tsx,cell-dialog.tsx,cell-history.tsx,topic-dialog.tsx}`, `e2e/teacher-gradebook.spec.ts`. Modify: `nav-config.tsx` (убрать `soon` у «Курсы и студенты», «Журнал»), ссылки с дашборда преподавателя.
 
-- [ ] **Step 1:** `/teacher/courses` — таблица курсов (дисциплина, группа, студентов, занятий, средний), ссылки «Журнал» и «Студенты». `/teacher/courses/[id]` — ростер с бейджем «долг».
-- [ ] **Step 2:** `/teacher/gradebook?course=…`:
+- [x] **Step 1:** `/teacher/courses` — таблица курсов (дисциплина, группа, студентов, занятий, средний), ссылки «Журнал» и «Студенты». `/teacher/courses/[id]` — ростер с бейджем «долг».
+- [x] **Step 2:** `/teacher/gradebook?course=…`:
   - выбор курса (без курса — первый);
   - липкая первая колонка с ФИО, колонки занятий (дата, тема по клику);
   - справа «Средний», «Посещ.», «Итог»;
@@ -179,9 +181,9 @@
   - клавиатура: ячейки — кнопки в порядке Tab, у каждой `aria-label` «Иванов И. И., 3 декабря: оценка 4, был».
   
   На 390 px таблица прокручивается горизонтально с закреплённой колонкой ФИО.
-- [ ] **Step 3:** e2e (smoke спеки «препод — оценка в журнале»): преподаватель открывает журнал демо-курса, ставит в пустую ячейку «4» и «оп» → toast, ячейка показывает 4/оп, средний студента пересчитан; вкладка «История» показывает запись; самоочистка (вернуть «Не отмечено» и «—»).
-- [ ] **Step 4:** typecheck/lint/test; `bun run e2e` зелёный.
-- [ ] **Step 5:** Commit `feat(teacher): courses, roster and gradebook grid with cell history`.
+- [x] **Step 3:** e2e (smoke спеки «препод — оценка в журнале»): преподаватель открывает журнал демо-курса, ставит в пустую ячейку «4» и «оп» → toast, ячейка показывает 4/оп, средний студента пересчитан; вкладка «История» показывает запись; самоочистка (вернуть «Не отмечено» и «—»).
+- [x] **Step 4:** typecheck/lint/test; `bun run e2e` зелёный.
+- [x] **Step 5:** Commit `feat(teacher): courses, roster and gradebook grid with cell history`.
 
 ### Task 9: Тесты и экзамены — сервер преподавателя
 
@@ -196,7 +198,7 @@
 - `getExamResults(teacherUserId, examId)`: строки по студентам курса — лучший результат, число попыток, сдал/нет, статус последней попытки; сводка из `v_exam_results_summary`.
 - `actions.ts` через `teacherAction`, `revalidate: ["/teacher/exams", "/student/exams"]`.
 
-- [ ] **Step 1:** Тесты:
+- [x] **Step 1:** Тесты:
   - `teacher creates exam for own course`;
   - `teacher cannot create exam for another course` → SU_NOT_COURSE_TEACHER;
   - `saveQuestion replaces answers atomically`;
@@ -205,23 +207,23 @@
   - `edit question after first attempt → SU_FORBIDDEN`;
   - `moveQuestion swaps positions`;
   - `results list every enrolled student, best attempt wins`.
-- [ ] **Step 2:** FAIL → реализация → PASS.
-- [ ] **Step 3:** Commit `feat(exams): teacher exam builder service`.
+- [x] **Step 2:** FAIL → реализация → PASS.
+- [x] **Step 3:** Commit `feat(exams): teacher exam builder service`.
 
 ### Task 10: Тесты и экзамены — страницы преподавателя
 
 **Files:** Create: `src/app/(app)/teacher/exams/page.tsx`, `exam-dialog.tsx`, `src/app/(app)/teacher/exams/[id]/{page.tsx,question-editor.tsx,question-card.tsx,publish-bar.tsx,results-tab.tsx,not-found.tsx}`, `e2e/teacher-exams.spec.ts`. Modify: `nav-config.tsx` (убрать `soon` у «Тесты и экзамены» преподавателя).
 
-- [ ] **Step 1:** Список, сгруппированный по курсам: бейдж «Черновик / Опубликован», вид «Тест / Экзамен», окно, попытки. Кнопка «Создать тест» открывает диалог `saveExam` и после создания ведёт в конструктор.
-- [ ] **Step 2:** Конструктор `/teacher/exams/[id]?tab=questions|results`:
+- [x] **Step 1:** Список, сгруппированный по курсам: бейдж «Черновик / Опубликован», вид «Тест / Экзамен», окно, попытки. Кнопка «Создать тест» открывает диалог `saveExam` и после создания ведёт в конструктор.
+- [x] **Step 2:** Конструктор `/teacher/exams/[id]?tab=questions|results`:
   - карточки вопросов: текст, тип, баллы, ответы с отметкой верного; кнопки «Изменить», «↑», «↓», «Удалить»;
   - редактор вопроса — клиентский компонент со списком ответов: добавить и удалить ответ, у `single` переключатель радио, у `multiple` чекбоксы;
   - если `hasAttempts`, редактирование выключено с пояснением «По тесту уже есть попытки — вопросы менять нельзя»;
   - панель публикации: «Опубликовать» (ошибка БД показывается в Alert) и «Снять с публикации»;
   - вкладка «Результаты»: таблица по студентам и сводка.
-- [ ] **Step 3:** e2e: создать тест в демо-курсе преподавателя → добавить вопрос `single` с 3 ответами → «Опубликовать» → бейдж «Опубликован»; попытка опубликовать пустой тест показывает текст БД; удалить созданный тест (нет попыток) в `finally`.
-- [ ] **Step 4:** typecheck/lint/test; `bun run e2e` зелёный.
-- [ ] **Step 5:** Commit `feat(teacher): exam list, builder and results`.
+- [x] **Step 3:** e2e: создать тест в демо-курсе преподавателя → добавить вопрос `single` с 3 ответами → «Опубликовать» → бейдж «Опубликован»; попытка опубликовать пустой тест показывает текст БД; удалить созданный тест (нет попыток) в `finally`.
+- [x] **Step 4:** typecheck/lint/test; `bun run e2e` зелёный.
+- [x] **Step 5:** Commit `feat(teacher): exam list, builder and results`.
 
 ### Task 11: Прохождение теста студентом и история попыток (F07)
 
@@ -235,7 +237,7 @@
 - `finishAttempt(actor, resultId)`.
 - `listMyAttempts(studentUserId)` (F07): экзамен, курс, № попытки, начало, конец, статус (бейдж «Идёт / Завершена / Время вышло»), результат %, «Сдано / Не сдано».
 
-- [ ] **Step 1:** Тесты:
+- [x] **Step 1:** Тесты:
   - `start returns attempt with deadline`;
   - `second start resumes`;
   - `attempt limit → SU_EXAM_ATTEMPTS_EXCEEDED`;
@@ -246,16 +248,16 @@
   - `getAttempt after deadline closes and scores (status expired, score not null)`;
   - `finish writes final grade for kind=exam`;
   - `listMyAttempts newest first`.
-- [ ] **Step 2:** Страница попытки:
+- [x] **Step 2:** Страница попытки:
   - вопросы одним списком; `single` — RadioGroup, `multiple` — чекбоксы;
   - каждое изменение сохраняется действием, видна метка «Сохранено»;
   - таймер — клиентский компонент от `deadlineAt` с сервера, с `aria-live="polite"` раз в минуту и за 1 минуту до конца;
   - на нуле отправляет `finishAttempt` и показывает результат;
   - «Завершить» спрашивает подтверждение, если есть вопросы без ответа;
   - после завершения: результат %, «Сдано / Не сдано», ссылка «История попыток».
-- [ ] **Step 3:** e2e (smoke спеки «студент — сдать экзамен»): студент открывает «Экзамены», начинает доступный демо-тест, отвечает, перезагружает страницу (ответы на месте, таймер не сброшен), завершает → результат; «История попыток» показывает строку. Если демо-seed не даёт студенту доступный тест с запасом попыток, добавить такой в seed (это тоже часть задачи, `tests/db/seed.test.ts` обновить).
-- [ ] **Step 4:** typecheck/lint/test; `bun run e2e` зелёный.
-- [ ] **Step 5:** Commit `feat(student): take exams with server-side timer, attempt history (F07)`.
+- [x] **Step 3:** e2e (smoke спеки «студент — сдать экзамен»): студент открывает «Экзамены», начинает доступный демо-тест, отвечает, перезагружает страницу (ответы на месте, таймер не сброшен), завершает → результат; «История попыток» показывает строку. Если демо-seed не даёт студенту доступный тест с запасом попыток, добавить такой в seed (это тоже часть задачи, `tests/db/seed.test.ts` обновить).
+- [x] **Step 4:** typecheck/lint/test; `bun run e2e` зелёный.
+- [x] **Step 5:** Commit `feat(student): take exams with server-side timer, attempt history (F07)`.
 
 ### Task 12: Оценки студента и кабинет (F06)
 
@@ -264,17 +266,21 @@
 **Interfaces — Produces:**
 - `getMyGrades(studentUserId, periodId?)`: по курсам — дисциплина, преподаватель, оценки (дата, вид, значение, комментарий), средний, посещаемость %, пропуски «н/оп/у», итоговая, долг с причинами; селектор семестра.
 
-- [ ] **Step 1:** Тесты: `grades grouped by course, newest first`, `excused not in attendance denominator` (сверка с `fn_attendance_percent`), `archived or unlinked student → null`, `dashboard lists today's lessons and open exams`.
-- [ ] **Step 2:** `/student/grades` — карточка на курс с плашками оценок и метками посещаемости, бейдж «долг». Кабинет (F06): к существующим `StatCard` добавить блоки «Сегодня» (пары с временем и аудиторией) и «Ближайшие тесты» (с кнопкой «Перейти»), пустые состояния.
-- [ ] **Step 3:** e2e: студент видит на `/student/grades` хотя бы один курс с оценками; на кабинете есть блоки «Сегодня» и «Ближайшие тесты» (или их пустые состояния).
-- [ ] **Step 4:** Commit `feat(student): grades and attendance page, richer cabinet (F06)`.
+- [x] **Step 1:** Тесты: `grades grouped by course, newest first`, `excused not in attendance denominator` (сверка с `fn_attendance_percent`), `archived or unlinked student → null`, `dashboard lists today's lessons and open exams`.
+- [x] **Step 2:** `/student/grades` — карточка на курс с плашками оценок и метками посещаемости, бейдж «долг». Кабинет (F06): к существующим `StatCard` добавить блоки «Сегодня» (пары с временем и аудиторией) и «Ближайшие тесты» (с кнопкой «Перейти»), пустые состояния.
+- [x] **Step 3:** e2e: студент видит на `/student/grades` хотя бы один курс с оценками; на кабинете есть блоки «Сегодня» и «Ближайшие тесты» (или их пустые состояния).
+- [x] **Step 4:** Commit `feat(student): grades and attendance page, richer cabinet (F06)`.
 
 ### Task 13: Закрытие волны 3
 
 **Files:** Modify: `docs/tasks/README.md` (F05–F07 — «сделано исполнителем в волне 3 (дата)»), `nav-config.tsx` (у волны 3 нет `soon`, у волны 4 — «Пользователи», «Отчёты», «Журнал входов и действий», уведомления — остаются), этот план (статус «ЗАВЕРШЁН», раздел «Перенесено из волны 3»).
 
-- [ ] **Step 1:** Полный прогон: `bun run typecheck && bun run lint && bun run test`, затем отдельно `bun run e2e`, затем `bun run build`. `migrate diff` пуст на обеих БД.
-- [ ] **Step 2:** Скриншоты для пользователя (светлая и тёмная тема, 1440 и 390 px): расписание админа, журнал, конструктор теста, прохождение теста, оценки студента, кабинет студента. Сохранить в scratchpad и показать пользователю простыми словами, что теперь можно делать.
-- [ ] **Step 3:** Commit `docs: close wave 3`.
+- [x] **Step 1:** Полный прогон: `bun run typecheck && bun run lint && bun run test`, затем отдельно `bun run e2e`, затем `bun run build`. `migrate diff` пуст на обеих БД.
+- [x] **Step 2:** Скриншоты для пользователя (светлая и тёмная тема, 1440 и 390 px): расписание админа, журнал, конструктор теста, прохождение теста, оценки студента, кабинет студента. Сохранить в scratchpad и показать пользователю простыми словами, что теперь можно делать.
+- [x] **Step 3:** Commit `docs: close wave 3`.
 
 **Гейт G3:** пользователь смотрит расписание, журнал и экзамены. Волна 3 закрыта.
+
+## Перенесено из волны 3
+
+Заполняется после финального ревью.
