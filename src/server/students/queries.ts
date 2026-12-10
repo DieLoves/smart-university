@@ -138,7 +138,7 @@ export type StudentCard = {
     finalGrade: number | null;
   }[];
   /** v_academic_debts: по строке на пару (курс, причина). */
-  debts: { subjectName: string; reason: "low_grade" | "low_attendance" | "exam_failed" }[];
+  debts: { courseId: number; subjectName: string; reason: "low_grade" | "low_attendance" | "exam_failed" }[];
   /** Новые сверху. */
   history: { at: Date; kind: "status" | "group" | "archive"; text: string }[];
 };
@@ -173,7 +173,14 @@ type PerfRow = {
   final_grade: string | number | null;
 };
 
-type HistoryRow = { at: Date; kind: "status" | "group" | "archive"; text: string; ord: number };
+/** old_value/new_value — отдельные колонки: статус, название группы или archived/restored (в archive — в new_value). */
+type HistoryRow = {
+  at: Date;
+  kind: "status" | "group" | "archive";
+  old_value: string | null;
+  new_value: string | null;
+  ord: number;
+};
 
 const num = (v: string | number | null) => (v === null ? null : Number(v));
 const statusLabel = (s: string) => (isStudentStatus(s) ? STUDENT_STATUSES[s] : s);
@@ -196,16 +203,16 @@ export async function getStudentCard(id: number): Promise<StudentCard | null> {
       SELECT course_id, subject_name, avg_grade, attendance_percent, final_grade
         FROM v_student_performance WHERE student_id = ${id}
        ORDER BY subject_name, course_id`),
-    prisma.$queryRaw<{ subject_name: string; reason: string }[]>(Prisma.sql`
-      SELECT subject_name, reason FROM v_academic_debts WHERE student_id = ${id}
-       ORDER BY subject_name, reason`),
+    prisma.$queryRaw<{ course_id: number; subject_name: string; reason: string }[]>(Prisma.sql`
+      SELECT course_id, subject_name, reason FROM v_academic_debts WHERE student_id = ${id}
+       ORDER BY subject_name, course_id, reason`),
     prisma.$queryRaw<HistoryRow[]>(Prisma.sql`
       SELECT h.changed_at AS at, 'status'::text AS kind, h.id::bigint AS ord,
-             CASE WHEN h.old_status IS NULL THEN h.new_status ELSE h.old_status || ' > ' || h.new_status END AS text
+             h.old_status AS old_value, h.new_status AS new_value
         FROM student_status_history h WHERE h.student_id = ${id}
       UNION ALL
       SELECT a.created_at, 'group', a.id::bigint,
-             coalesce(og.name, '?') || ' > ' || coalesce(ng.name, '?')
+             coalesce(og.name, '?'), coalesce(ng.name, '?')
         FROM audit_logs a
         LEFT JOIN groups og ON og.id = (a.old_data ->> 'group_id')::integer
         LEFT JOIN groups ng ON ng.id = (a.new_data ->> 'group_id')::integer
@@ -213,7 +220,7 @@ export async function getStudentCard(id: number): Promise<StudentCard | null> {
          AND a.old_data ->> 'group_id' IS DISTINCT FROM a.new_data ->> 'group_id'
       UNION ALL
       SELECT a.created_at, 'archive', a.id::bigint,
-             CASE WHEN a.new_data ->> 'archived_at' IS NULL THEN 'restored' ELSE 'archived' END
+             NULL, CASE WHEN a.new_data ->> 'archived_at' IS NULL THEN 'restored' ELSE 'archived' END
         FROM audit_logs a
        WHERE a.table_name = 'students' AND a.operation = 'UPDATE' AND a.record_id = ${id}
          AND a.old_data ->> 'archived_at' IS DISTINCT FROM a.new_data ->> 'archived_at'
@@ -249,16 +256,16 @@ export async function getStudentCard(id: number): Promise<StudentCard | null> {
       attendancePercent: num(p.attendance_percent),
       finalGrade: num(p.final_grade),
     })),
-    debts: debts.map((d) => ({ subjectName: d.subject_name, reason: d.reason as StudentCard["debts"][number]["reason"] })),
+    debts: debts.map((d) => ({ courseId: d.course_id, subjectName: d.subject_name, reason: d.reason as StudentCard["debts"][number]["reason"] })),
     history: history.map((h) => ({
       at: h.at,
       kind: h.kind,
       text:
         h.kind === "status"
-          ? `Статус: ${h.text.split(" > ").map(statusLabel).join(" → ")}`
+          ? `Статус: ${[h.old_value, h.new_value].filter((v) => v !== null).map(statusLabel).join(" → ")}`
           : h.kind === "group"
-            ? `Перевод: ${h.text.replace(" > ", " → ")}`
-            : h.text === "archived"
+            ? `Перевод: ${h.old_value} → ${h.new_value}`
+            : h.new_value === "archived"
               ? "Отправлен в архив"
               : "Восстановлен из архива",
     })),

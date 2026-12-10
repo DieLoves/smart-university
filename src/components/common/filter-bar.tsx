@@ -12,6 +12,7 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Search } from "lucide-react";
+import { resolveFilterValue } from "@/lib/filter-value";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
@@ -109,7 +110,7 @@ export function FilterBar({ search, filters }: FilterBarProps) {
           <Select
             key={filter.key}
             items={items}
-            value={searchParams.get(filter.key) ?? filter.defaultValue ?? ""}
+            value={resolveFilterValue(searchParams.get(filter.key), filter.options, filter.defaultValue)}
             onValueChange={(value) => apply({ [filter.key]: value === filter.defaultValue ? "" : value }, "push")}
           >
             <SelectTrigger aria-label={filter.label} className="h-9 w-full bg-card sm:w-auto sm:min-w-44">

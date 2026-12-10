@@ -1,5 +1,6 @@
 import { getCurricula, listSubjectsForSelect } from "@/server/catalog/queries";
 import { listSpecialtiesForSelect } from "@/server/structure/queries";
+import { specialtyLabel } from "@/lib/specialty-label";
 import { formatCount } from "@/lib/format";
 import { EmptyState } from "@/components/common/empty-state";
 import { FilterBar } from "@/components/common/filter-bar";
@@ -22,7 +23,7 @@ export async function CurriculaTab({ specialtyParam }: { specialtyParam: string 
           {
             key: "specialty",
             label: "Специальность",
-            options: specialties.map((s) => ({ value: String(s.id), label: s.name })),
+            options: specialties.map((s) => ({ value: String(s.id), label: specialtyLabel(s) })),
           },
         ]}
       />

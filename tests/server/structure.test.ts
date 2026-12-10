@@ -119,7 +119,7 @@ describe("structure service and queries", () => {
 
     // Select lists for the other admin pages.
     expect(await listFacultiesForSelect()).toContainEqual({ id: f!.id, name: `Факультет структуры ${tag}` });
-    expect(await listSpecialtiesForSelect()).toContainEqual({ id: s.id, name: `Специальность ${tag}` });
+    expect(await listSpecialtiesForSelect()).toContainEqual({ id: s.id, name: `Специальность ${tag}`, code: `ST-S-${tag}` });
     expect(await listGroupsForSelect()).toContainEqual({ id: g.id, name: `ST-G-${tag}`, facultyId: f!.id });
 
     // With an id the same functions update.

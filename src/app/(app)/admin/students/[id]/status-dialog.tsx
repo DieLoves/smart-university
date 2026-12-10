@@ -1,6 +1,6 @@
 "use client";
 
-/* Диалог «Изменить статус»: id — скрытое поле, status — выбор из STUDENT_STATUSES (текущий выбран заранее). */
+/* Диалог «Изменить статус»: id — скрытое поле, status — выбор из STUDENT_STATUSES без текущего статуса. */
 
 import { UserCog } from "lucide-react";
 import { setStudentStatusAction } from "@/server/students/actions";
@@ -9,7 +9,7 @@ import { FormDialog } from "@/components/common/form-dialog";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/common/select-field";
 
-const options = Object.entries(STUDENT_STATUSES).map(([value, label]) => ({ value, label }));
+const allOptions = Object.entries(STUDENT_STATUSES).map(([value, label]) => ({ value, label }));
 
 export function StatusDialog({
   studentId,
@@ -20,6 +20,8 @@ export function StatusDialog({
   fullName: string;
   status: StudentStatus;
 }) {
+  const options = allOptions.filter((o) => o.value !== status);
+
   return (
     <FormDialog
       trigger={
@@ -41,7 +43,6 @@ export function StatusDialog({
             label="Статус"
             placeholder="Выберите статус"
             options={options}
-            defaultValue={status}
             error={state.fieldErrors?.status?.[0]}
           />
           {state.fieldErrors?.id?.[0] ? <p role="alert" className="text-sm text-destructive">{state.fieldErrors.id[0]}</p> : null}

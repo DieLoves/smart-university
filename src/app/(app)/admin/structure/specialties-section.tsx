@@ -1,4 +1,5 @@
 import type { FacultyNode } from "@/server/structure/queries";
+import { specialtyLabel } from "@/lib/specialty-label";
 import { EmptyState } from "@/components/common/empty-state";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { DeleteGroupButton, GroupDialog } from "./group-dialog";
@@ -12,7 +13,7 @@ import { DeleteSpecialtyButton, SpecialtyDialog } from "./specialty-dialog";
 export function SpecialtiesSection({ faculties }: { faculties: FacultyNode[] }) {
   const facultyOptions = faculties.map((f) => ({ value: String(f.id), label: f.name }));
   const specialtyOptions = faculties.flatMap((f) =>
-    f.specialties.map((s) => ({ value: String(s.id), label: `${s.code} · ${s.name}` })),
+    f.specialties.map((s) => ({ value: String(s.id), label: specialtyLabel(s) })),
   );
 
   return (

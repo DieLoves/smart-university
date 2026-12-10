@@ -94,6 +94,8 @@ test("admin walks the student card: tabs, transfer there and back, status, archi
     await page.getByRole("button", { name: "Изменить статус" }).click();
     dialog = page.getByRole("dialog", { name: "Изменить статус" });
     await dialog.getByRole("combobox", { name: "Статус" }).click();
+    // The current status («Учится») is not offered: a no-op change is impossible from the UI.
+    await expect(page.getByRole("option", { name: "Учится", exact: true })).toHaveCount(0);
     await page.getByRole("option", { name: "Академ. отпуск", exact: true }).click();
     await dialog.getByRole("button", { name: "Сохранить" }).click();
     await expect(dialog).toBeHidden();

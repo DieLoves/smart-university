@@ -18,6 +18,20 @@ export const fieldErrorsOf = (error: z.ZodError): FormState => ({
 /** FormData → обычный объект для schema.safeParse. */
 export const rawForm = (formData: FormData): Record<string, FormDataEntryValue> => Object.fromEntries(formData);
 
+/**
+ * Правило сервиса (не БД), нарушение которого показывается под конкретным полем, например
+ * «Статус не изменился». writeErrorState превращает его в fieldErrors.
+ */
+export class FieldRuleError extends Error {
+  constructor(
+    readonly field: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "FieldRuleError";
+  }
+}
+
 type UniqueMap = Record<string, { field: string; message: string }>;
 
 /** Коды ошибок PostgreSQL для ограничений, которые превращаем в сообщения формы. */
@@ -70,6 +84,7 @@ export function writeErrorState(
   unique: UniqueMap = {},
   options: { operation?: WriteOperation } = {},
 ): FormState {
+  if (e instanceof FieldRuleError) return { ok: false, fieldErrors: { [e.field]: [e.message] } };
   const su = parseDbError(e);
   if (su) return { ok: false, message: su.message };
   // P2025: update/delete не нашли строку — её удалили, пока страница была открыта.

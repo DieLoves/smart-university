@@ -408,4 +408,75 @@ describe("student card", () => {
     await expect(restoreStudent(teacher, sid())).rejects.toThrow(/SU_FORBIDDEN/);
     await expect(transferStudent(teacher, sid(), w.otherGroup.id)).rejects.toThrow(/SU_FORBIDDEN/);
   });
+
+  it("service rejects status equal to current: field error, nothing written", async () => {
+    const before = await prisma.studentStatusHistory.count({ where: { studentId: sid() } });
+    await expect(setStudentStatus(admin, sid(), "studying")).rejects.toThrow("Статус не изменился");
+    const res = await setStudentStatusAction({}, form({ id: sid(), status: "studying" }));
+    expect(res).toEqual({ ok: false, fieldErrors: { status: ["Статус не изменился"] } });
+    expect(await prisma.studentStatusHistory.count({ where: { studentId: sid() } })).toBe(before);
+  });
+
+  it("history keeps old and new values separate (names with ' > ' do not break it)", async () => {
+    // The group name is a free string: a name containing the old separator must stay intact.
+    const tricky = `A > B ${tag}`;
+    const original = groupName;
+    const otherName = (await prisma.group.findUniqueOrThrow({ where: { id: w.otherGroup.id } })).name;
+    await ownerPool.query("UPDATE groups SET name = $1 WHERE id = $2", [tricky, w.otherGroup.id]);
+    try {
+      await transferStudent(admin, sid(), w.otherGroup.id);
+      const c = await getStudentCard(sid());
+      expect(c!.history[0]).toEqual(expect.objectContaining({ kind: "group", text: `Перевод: ${original} → ${tricky}` }));
+    } finally {
+      await transferStudent(admin, sid(), w.group.id);
+      await ownerPool.query("UPDATE groups SET name = $1 WHERE id = $2", [otherName, w.otherGroup.id]);
+    }
+  });
+
+  it("debts keyed by courseId:reason: two reasons of one course are two entries with unique keys", async () => {
+    const s = sid();
+    // Grades and attendance are audited: the writes need an actor (app.user_id) in the transaction.
+    const asAdmin = async <T,>(fn: (q: typeof ownerPool.query) => Promise<T>): Promise<T> => {
+      const c = await ownerPool.connect();
+      try {
+        await c.query("BEGIN");
+        await c.query("SELECT set_config('app.user_id', $1, true)", [String(w.adminUserId)]);
+        const r = await fn(c.query.bind(c) as typeof ownerPool.query);
+        await c.query("COMMIT");
+        return r;
+      } catch (e) {
+        await c.query("ROLLBACK");
+        throw e;
+      } finally {
+        c.release();
+      }
+    };
+    const lessonId = await asAdmin(async (q) => {
+      await q("INSERT INTO grades (course_id, student_id, kind, value, created_by) VALUES ($1, $2, 'current', 2, $3)", [
+        w.course.id,
+        s,
+        w.adminUserId,
+      ]);
+      const l = await q<{ id: number }>(
+        `INSERT INTO schedule (course_id, classroom_id, starts_at, ends_at)
+         VALUES ($1, $2, now() + interval '40 days', now() + interval '40 days 1 hour') RETURNING id`,
+        [w.course.id, w.classroom.id],
+      );
+      await q("INSERT INTO attendance (lesson_id, student_id, status) VALUES ($1, $2, 'absent')", [l.rows[0].id, s]);
+      return l.rows[0].id;
+    });
+    try {
+      const { debts } = (await getStudentCard(s))!;
+      expect(debts.map((d) => d.reason).sort()).toEqual(["low_attendance", "low_grade"]);
+      expect(debts.every((d) => d.courseId === w.course.id)).toBe(true);
+      const keys = debts.map((d) => `${d.courseId}:${d.reason}`);
+      expect(new Set(keys).size).toBe(keys.length);
+    } finally {
+      await asAdmin(async (q) => {
+        await q("DELETE FROM attendance WHERE lesson_id = $1", [lessonId]);
+        await q("DELETE FROM schedule WHERE id = $1", [lessonId]);
+        await q("DELETE FROM grades WHERE course_id = $1 AND student_id = $2", [w.course.id, s]);
+      });
+    }
+  });
 });

@@ -55,6 +55,6 @@ export function listFacultiesForSelect(): Promise<{ id: number; name: string }[]
   return prisma.faculty.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } });
 }
 
-export function listSpecialtiesForSelect(): Promise<{ id: number; name: string }[]> {
-  return prisma.specialty.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } });
+export function listSpecialtiesForSelect(): Promise<{ id: number; name: string; code: string }[]> {
+  return prisma.specialty.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, code: true } });
 }

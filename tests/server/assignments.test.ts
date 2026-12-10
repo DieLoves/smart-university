@@ -4,7 +4,7 @@ import { writeErrorState } from "@/server/forms";
 import { listAssignments } from "@/server/assignments/queries";
 import { assignmentSchema, reassignSchema } from "@/server/assignments/schemas";
 import { createAssignment, deleteAssignment, reassignTeacher } from "@/server/assignments/service";
-import { createAssignmentAction, deleteAssignmentAction } from "@/server/assignments/actions";
+import { createAssignmentAction, deleteAssignmentAction, reassignTeacherAction } from "@/server/assignments/actions";
 import { ownerPool } from "../db/client";
 import { FACTORY_ADMIN_EMAIL, makeWorld, removeWorlds, type World } from "../db/factory";
 
@@ -256,5 +256,12 @@ describe("listAssignments", () => {
       const rows = (await listAssignments({ periodId: other.id })).rows;
       expect(rows.find((r) => r.id === w.course.id)).toBeUndefined();
     }
+  });
+
+  it("reassign to the current teacher: field error, nothing written", async () => {
+    await expect(reassignTeacher(admin, w.course.id, w.teacher.id)).rejects.toThrow("Преподаватель не изменился");
+    const res = await reassignTeacherAction({}, form({ id: w.course.id, teacherId: w.teacher.id }));
+    expect(res).toEqual({ ok: false, fieldErrors: { teacherId: ["Преподаватель не изменился"] } });
+    expect((await prisma.teacherSubject.findUniqueOrThrow({ where: { id: w.course.id } })).teacherId).toBe(w.teacher.id);
   });
 });

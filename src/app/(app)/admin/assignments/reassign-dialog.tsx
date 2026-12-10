@@ -15,6 +15,8 @@ export function ReassignDialog({
   assignment: { id: number; subject: string; group: string; teacherId: number };
   teachers: Option[];
 }) {
+  const options = teachers.filter((t) => t.value !== String(assignment.teacherId));
+
   return (
     <FormDialog
       trigger={
@@ -39,9 +41,8 @@ export function ReassignDialog({
             name="teacherId"
             label="Преподаватель"
             placeholder="Выберите преподавателя"
-            options={teachers}
+            options={options}
             error={state.fieldErrors?.teacherId?.[0]}
-            defaultValue={String(assignment.teacherId)}
           />
         </>
       )}

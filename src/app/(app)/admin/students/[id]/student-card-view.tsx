@@ -159,7 +159,7 @@ export function StudentCardView({ card, groups }: { card: StudentCard; groups: {
             ) : (
               <ul className="flex flex-wrap gap-2">
                 {card.debts.map((d) => (
-                  <li key={`${d.subjectName}:${d.reason}`}>
+                  <li key={`${d.courseId}:${d.reason}`}>
                     <Badge variant="destructive" className="h-auto py-1 whitespace-normal">
                       {d.subjectName}: {debtReasons[d.reason]}
                     </Badge>

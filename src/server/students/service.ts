@@ -1,5 +1,6 @@
 import "server-only";
 import { withActor, type Actor } from "@/server/db";
+import { FieldRuleError } from "@/server/forms";
 import type { StudentInput } from "./schemas";
 import type { StudentStatus } from "./constants";
 
@@ -41,14 +42,18 @@ export async function transferStudent(actor: Actor, id: number, groupId: number)
 /** Тот же класс ошибки, что у правил БД: writeErrorState покажет текст в форме. */
 export const ARCHIVED_STATUS_MESSAGE = "Сначала восстановите студента";
 
+export const STATUS_UNCHANGED_MESSAGE = "Статус не изменился";
+
 /**
  * Статус меняется обычным UPDATE: триггеры сами пишут student_status_history и переводят записи на
  * курсы. Архивному студенту статус не меняем — это правило сервиса (в БД его нет).
  */
 export async function setStudentStatus(actor: Actor, id: number, status: StudentStatus): Promise<void> {
   await withActor(actor, async (tx) => {
-    const s = await tx.student.findUniqueOrThrow({ where: { id }, select: { archivedAt: true } });
+    const s = await tx.student.findUniqueOrThrow({ where: { id }, select: { archivedAt: true, status: true } });
     if (s.archivedAt) throw new Error(`SU_FORBIDDEN: ${ARCHIVED_STATUS_MESSAGE}`);
+    // Тот же статус — это не изменение: ничего не пишем, ошибка показывается под полем.
+    if (s.status === status) throw new FieldRuleError("status", STATUS_UNCHANGED_MESSAGE);
     await tx.student.update({ where: { id }, data: { status } });
   });
 }
