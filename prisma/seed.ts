@@ -390,7 +390,18 @@ export async function seedDemo(db: Db): Promise<SeedSummary> {
   // ---- tests and exams, with finished attempts made by the students themselves
   const attempts = await seedExams(db, courses, students, nowDate);
 
+  // ---- cards of the two pending accounts: the dean's office entered them, the administrator links them
+  // on /admin/users (card number given at registration). Last, so they take no part in grades or exams.
   await actAs(db, admin.id);
+  await insertMany(
+    db, "students",
+    ["group_id", "last_name", "first_name", "middle_name", "birth_date", "phone", "email", "card_no", "admission_year"],
+    pendingPeople.map((p, n) => [
+      groups[0].id, p.last, p.first, p.middle, `2007-0${n + 3}-1${n + 4}`, `+7702900000${n + 1}`,
+      `new.student${n + 1}@students.smartuni.local`, `SU-2026-9000${n + 1}`, GROUP_PLAN[0].admissionYear,
+    ]),
+    "",
+  );
   return { students: students.length, lessons: lessons.length, grades: gradeCount, attendance: attendanceCount, attempts };
 }
 

@@ -215,9 +215,10 @@ describe("sessions", () => {
     expect(audit?.actorUserId).toBe(admin.id);
   });
 
-  it("setUserStatus active keeps sessions", async () => {
+  it("setUserStatus active unblocks the account", async () => {
+    // pending → active needs a linked card (0017); unblocking does not.
     const admin = await mkAdmin();
-    const u = await mkUser({ status: "pending" });
+    const u = await mkUser({ status: "blocked" });
     await setUserStatus({ userId: admin.id, role: "admin" }, u.id, "active");
     expect((await prisma.user.findUniqueOrThrow({ where: { id: u.id } })).status).toBe("active");
   });

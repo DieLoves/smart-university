@@ -29,11 +29,14 @@ describe("demo seed", () => {
       );
       for (const r of perGroup.rows) expect([4, 5]).toContain(Number(r.n));
 
-      // every student has an active student account
+      // every student has an active student account, except the two cards waiting for the pending accounts
       expect(await count(c, "students s JOIN users u ON u.id = s.user_id WHERE u.status = 'active'")).toBe(
-        await count(c, "students"),
+        (await count(c, "students")) - 2,
       );
       expect(await count(c, "users WHERE status = 'pending'")).toBe(2);
+      expect(
+        await count(c, "users u JOIN students s ON s.card_no = u.pending_card_no WHERE u.status = 'pending' AND s.user_id IS NULL"),
+      ).toBe(2);
     });
   }, SEED_TIMEOUT);
 

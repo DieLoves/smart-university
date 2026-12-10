@@ -11,15 +11,14 @@ const PENDING_CARD = "SU-2026-90001";
 const toast = (page: Page, text: string) => page.locator("[data-sonner-toast]").filter({ hasText: text });
 
 test("admin activates a pending account with a card, blocks and unblocks it", async ({ page }) => {
-  // No student card carries the registration number in the demo data: the test creates it
-  // (as the owner, like the seed) and removes it with the account state restored in finally.
+  // The seed carries the card SU-2026-90001 without an account; the test unlinks it again and puts the
+  // account back to pending (as the owner) before and after, so a rerun starts from the demo state.
   const db = new Pool({ connectionString: process.env.TEST_MIGRATE_DATABASE_URL });
   const cleanup = async () => {
     const c = await db.connect();
     try {
       await c.query("BEGIN");
-      await c.query("DELETE FROM enrollments WHERE student_id IN (SELECT id FROM students WHERE card_no = $1)", [PENDING_CARD]);
-      await c.query("DELETE FROM students WHERE card_no = $1", [PENDING_CARD]);
+      await c.query("UPDATE students SET user_id = NULL WHERE card_no = $1", [PENDING_CARD]);
       await c.query("DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE email = $1)", [PENDING_EMAIL]);
       await c.query("UPDATE users SET status = 'pending', pending_card_no = $2 WHERE email = $1", [PENDING_EMAIL, PENDING_CARD]);
       await c.query("COMMIT");
@@ -33,12 +32,6 @@ test("admin activates a pending account with a card, blocks and unblocks it", as
 
   try {
     await cleanup();
-    await db.query(
-      `INSERT INTO students (group_id, last_name, first_name, birth_date, phone, email, card_no, admission_year)
-       SELECT id, 'E2E', 'Привязка', '2005-01-01', '+77010000009', 'e2e.link@students.smartuni.local', $1, admission_year
-         FROM groups ORDER BY id LIMIT 1`,
-      [PENDING_CARD],
-    );
 
     await loginAsAdmin(page);
     await page.getByRole("link", { name: "Пользователи" }).first().click();
@@ -63,7 +56,7 @@ test("admin activates a pending account with a card, blocks and unblocks it", as
     await expect(dialog).toBeHidden();
     await expect(toast(page, "Учётная запись активирована")).toBeVisible();
     await expect(row).toContainText("Активна");
-    await expect(row).toContainText(`E2E Привязка · ${PENDING_CARD}`);
+    await expect(row).toContainText(`· ${PENDING_CARD}`);
 
     // Block, then unblock.
     await row.getByRole("button", { name: /^Заблокировать/ }).click();

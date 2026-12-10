@@ -159,6 +159,24 @@ describe("activateUser", () => {
     expect((await prisma.user.findUniqueOrThrow({ where: { id: u.id } })).status).toBe("pending");
   });
 
+  it.each(["student", "teacher"] as const)(
+    "admin cannot activate a pending %s without a linked card by SQL (database guard)",
+    async (role) => {
+      const u = await mkPending(role, role === "student" ? `SU-A-${tag}-G${role}` : undefined);
+      const c = await appPool.connect();
+      try {
+        await c.query("BEGIN");
+        await c.query("SELECT set_config('app.user_id', $1, true)", [String(admin.userId)]);
+        const e = await caught(() => c.query("UPDATE users SET status = 'active' WHERE id = $1", [u.id]));
+        expect(parseDbError(e)?.code).toBe("SU_FORBIDDEN");
+      } finally {
+        await c.query("ROLLBACK");
+        c.release();
+      }
+      expect((await prisma.user.findUniqueOrThrow({ where: { id: u.id } })).status).toBe("pending");
+    },
+  );
+
   it("a pending account cannot be 'unblocked' without a card", async () => {
     const u = await mkPending("student", `SU-A-${tag}-5`);
     const e = await caught(() => setStatus(admin, { userId: u.id, status: "active" }));
@@ -193,6 +211,19 @@ describe("setStatus", () => {
     const e = await caught(() => setStatus(admin, { userId: admin.userId, status: "blocked" }));
     expect(parseDbError(e)?.code).toBe("SU_FORBIDDEN");
     expect((await prisma.user.findUniqueOrThrow({ where: { id: admin.userId } })).status).toBe("active");
+  });
+
+  it("admin cannot move himself back to pending by SQL either", async () => {
+    const c = await appPool.connect();
+    try {
+      await c.query("BEGIN");
+      await c.query("SELECT set_config('app.user_id', $1, true)", [String(admin.userId)]);
+      const e = await caught(() => c.query("UPDATE users SET status = 'pending' WHERE id = $1", [admin.userId]));
+      expect(parseDbError(e)?.code).toBe("SU_FORBIDDEN");
+    } finally {
+      await c.query("ROLLBACK");
+      c.release();
+    }
   });
 });
 

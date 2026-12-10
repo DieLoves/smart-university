@@ -22,11 +22,12 @@ test("admin sees own login and a teacher's attendance edit with its diff", async
   await expect(grid(page)).toBeVisible();
   const url = page.url();
 
-  // A cell without a grade and a comment; its attendance goes to another value and back.
+  // A marked cell without a grade and a comment (an unmarked one would give an INSERT, not a diff);
+  // its attendance goes to another value and back.
   const labels = await grid(page)
     .locator("tbody tr td button")
     .evaluateAll((bs) =>
-      bs.map((b) => b.getAttribute("aria-label") ?? "").filter((l) => l.includes(": без оценки, ") && !l.endsWith("есть комментарий")),
+      bs.map((b) => b.getAttribute("aria-label") ?? "").filter((l) => l.includes(": без оценки, ") && !l.endsWith("есть комментарий") && !l.endsWith(", не отмечено")),
     );
   expect(labels.length, "a cell without a grade").toBeGreaterThan(0);
   const originalLabel = labels[0];
