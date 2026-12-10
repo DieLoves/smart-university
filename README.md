@@ -8,14 +8,18 @@
 
 Три роли: администратор, преподаватель, студент. Интерфейс на русском, светлая и тёмная темы.
 
+**Онлайн-версия:** https://smart-university-nine.vercel.app — сайт на Vercel, база PostgreSQL на сервере,
+подключение по TLS с проверкой сертификата ([docs/deploy-vercel.md](docs/deploy-vercel.md)). Демо-аккаунты те же,
+что ниже.
+
 ## Что внутри
 
 | | |
 |---|---|
 | Таблицы | 30 (3НФ) |
 | Представления | 9 |
-| Функции и процедуры | 18 (+ 25 триггерных функций) |
-| Триггеры | 50 |
+| Функции и процедуры | 18 (+ 26 триггерных функций) |
+| Триггеры | 51 |
 | Индексы | 96 (включая trigram GIN и частичные уникальные) |
 | Роли СУБД | `su_owner`, `su_app`, `su_admin`, `su_teacher`, `su_reader`, личные логины преподавателей |
 | Демо-данные | 60 студентов, 12 преподавателей, 5 факультетов, 8 групп, 12 дисциплин; нагрузочный набор +5000 студентов |
@@ -63,7 +67,7 @@ bun run dev              # http://localhost:3000
 | `bun run dev` / `build` / `start` | разработка, сборка, запуск сборки |
 | `bun run typecheck` / `lint` | проверка типов и стиля |
 | `bun run test` | Vitest (на отдельной базе `smartuni_test`) |
-| `bun run e2e` | Playwright (сборка + сервер на порту 3100, ≈5 мин) |
+| `bun run e2e` | Playwright (сборка + сервер на порту 3100, ≈8 мин) |
 | `bun run db:up` | запустить контейнер PostgreSQL |
 | `bun run db:bootstrap` | создать владельца и базы в установленном PostgreSQL (без Docker) |
 | `bun run db:migrate` | применить миграции и выдать права ролям СУБД |
@@ -89,9 +93,10 @@ bun run dev              # http://localhost:3000
 | [docs/admin-guide.md](docs/admin-guide.md) | запуск, миграции, роли СУБД, бэкап и восстановление, журналы |
 | [docs/testing-report.md](docs/testing-report.md) | отчёт о тестировании, найденные и исправленные ошибки |
 | [docs/defense-scenario.md](docs/defense-scenario.md) | сценарий защиты по контрольному списку ТЗ |
+| [docs/deploy-vercel.md](docs/deploy-vercel.md) | развёртывание: сайт на Vercel, база на сервере по TLS |
 | [docs/specs/smart-university.md](docs/specs/smart-university.md) | спецификация проекта |
 | [docs/plans/](docs/plans/) | планы волн разработки |
-| `prisma/migrations/` | SQL-миграции 0001–0015: источник всех SQL-объектов |
+| `prisma/migrations/` | SQL-миграции 0001–0017: источник всех SQL-объектов |
 | `backups/` | резервная копия базы для сдачи |
 
 ## Структура репозитория

@@ -2,6 +2,7 @@
 -- PostgreSQL database dump
 --
 
+\restrict ccGxrU1F6AAXY2Bb2nm4JYb1FiNKnN276drmOC6Su47gA70G8Dirw29RUFHB3G5
 
 -- Dumped from database version 17.11 (Debian 17.11-1.pgdg13+2)
 -- Dumped by pg_dump version 17.11 (Debian 17.11-1.pgdg13+2)
@@ -1272,6 +1273,28 @@ $$;
 
 
 --
+-- Name: user_activation_card_guard(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.user_activation_card_guard() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+    v_role text := (SELECT code FROM roles WHERE id = NEW.role_id);
+BEGIN
+    IF v_role = 'student' AND NOT EXISTS (SELECT 1 FROM students WHERE user_id = NEW.id) THEN
+        RAISE EXCEPTION 'SU_FORBIDDEN: активировать студента можно только с привязанной карточкой';
+    END IF;
+    IF v_role = 'teacher' AND NOT EXISTS (SELECT 1 FROM teachers WHERE user_id = NEW.id) THEN
+        RAISE EXCEPTION 'SU_FORBIDDEN: активировать преподавателя можно только с привязанной карточкой';
+    END IF;
+    RETURN NEW;
+END
+$$;
+
+
+--
 -- Name: user_blocked_drop_sessions(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1316,7 +1339,7 @@ CREATE FUNCTION public.user_self_block_guard() RETURNS trigger
     SET search_path TO 'public', 'pg_temp'
     AS $$
 BEGIN
-    IF NEW.status = 'blocked' AND OLD.id IS NOT DISTINCT FROM fn_current_actor() THEN
+    IF NEW.status <> 'active' AND OLD.id IS NOT DISTINCT FROM fn_current_actor() THEN
         RAISE EXCEPTION 'SU_FORBIDDEN: нельзя заблокировать собственную учётную запись';
     END IF;
     RETURN NEW;
@@ -3847,6 +3870,13 @@ CREATE TRIGGER trg_students_updated_at BEFORE UPDATE ON public.students FOR EACH
 
 
 --
+-- Name: users trg_user_activation_card; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_user_activation_card BEFORE UPDATE OF status ON public.users FOR EACH ROW WHEN (((CURRENT_USER <> 'su_owner'::name) AND (old.status = 'pending'::text) AND (new.status = 'active'::text))) EXECUTE FUNCTION public.user_activation_card_guard();
+
+
+--
 -- Name: users trg_user_blocked_drop_sessions; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -4237,4 +4267,5 @@ ALTER TABLE ONLY public.users
 -- PostgreSQL database dump complete
 --
 
+\unrestrict ccGxrU1F6AAXY2Bb2nm4JYb1FiNKnN276drmOC6Su47gA70G8Dirw29RUFHB3G5
 

@@ -16,6 +16,9 @@ bun run dev                   # или bun run build && bun run start; сайт 
 `docs/db/er-diagram.svg`. Если в базе нет демо-данных: `bun run db:reset` (уничтожит данные!). Резервный
 вариант без сайта: все серверные демонстрации ниже подкреплены файлами в `docs/db/demo-output/`.
 
+Онлайн-вариант без локального запуска: https://smart-university-nine.vercel.app (сайт на Vercel, база та же —
+на сервере; см. [deploy-vercel.md](deploy-vercel.md)). Скрипты `bun run db:*` при этом запускаются на сервере с базой.
+
 Заранее проверить: у студента `student@smartuni.local` есть опубликованный «Входной тест» (его видно на
 кабинете студента в блоке «Ближайшие тесты»).
 
@@ -31,7 +34,7 @@ bun run dev                   # или bun run build && bun run start; сайт 
 | 6 | Реализованы основные функциональные модули | администратор: студенты (поиск, карточка, архив), структура, назначения; преподаватель: журнал, тест; студент: кабинет, прохождение теста — см. сквозной сценарий ниже | `/admin/students`, `/teacher/gradebook`, `/student/exams` | 5 мин |
 | 7 | Минимум 5 VIEW | 9 представлений; показать `v_top10_students` и `v_academic_debts`, затем отчёты, построенные на них | `docs/db/sql-objects.md`, раздел 1; `/admin/reports` | 2 мин |
 | 8 | Минимум 5 процедур/функций | `fn_student_gpa`, `fn_attendance_percent`, `fn_schedule_conflicts`, `sp_start_exam`, `sp_archive_student`; вызвать в psql | `docs/db/sql-objects.md`, разделы 2–3 | 2 мин |
-| 9 | Минимум 5 триггеров | 50 триггеров; живьём: конфликт расписания, оценка по чужому курсу, уведомление о низком балле | `bun run db:demo 06` или `demo-output/06_audit_and_triggers.txt` | 2 мин |
+| 9 | Минимум 5 триггеров | 51 триггер; живьём: конфликт расписания, оценка по чужому курсу, уведомление о низком балле | `bun run db:demo 06` или `demo-output/06_audit_and_triggers.txt` | 2 мин |
 | 10 | Используются индексы и транзакции | `EXPLAIN (ANALYZE)` поиска по ФИО: 25,8 мс → 0,25 мс; транзакции: `COMMIT`, `ROLLBACK`, `SAVEPOINT` | `bun run db:demo 04`, `bun run db:demo 02` | 2 мин |
 | 11 | Продемонстрированы права доступа пользователей СУБД | роли `su_app`, `su_admin`, `su_teacher`, `su_reader`, `t_demo1`; преподаватель не удаляет студентов и не ставит оценки по чужому курсу | `bun run db:demo 01` / `demo-output/01_users_and_privileges.txt` | 2 мин |
 | 12 | Создана резервная копия и проверено восстановление | `bun run db:backup`, затем `bun run db:restore:check`: числа строк всех таблиц совпадают, `OK` | терминал; `backups/smartuni-20261210.dump` | 2 мин |
