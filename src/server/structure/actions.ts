@@ -2,7 +2,8 @@
 
 import { adminAction } from "@/server/admin-action";
 import type { FormState } from "@/server/forms";
-import { deleteSchema, facultySchema, groupSchema, specialtySchema } from "./schemas";
+import { deleteSchema } from "@/lib/form-fields";
+import { facultySchema, groupSchema, specialtySchema } from "./schemas";
 import { deleteFaculty, deleteGroup, deleteSpecialty, saveFaculty, saveGroup, saveSpecialty } from "./service";
 
 // Все действия — для useActionState: (prev, formData) => FormState. Сохранение без поля id создаёт

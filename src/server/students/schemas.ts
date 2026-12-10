@@ -1,25 +1,6 @@
 import { z } from "zod";
-import { INT4_MAX } from "@/lib/ids";
-
-/** Статусы студента (CHECK students_status_check в БД) и их подписи для интерфейса. */
-export const STUDENT_STATUSES = {
-  studying: "Учится",
-  academic_leave: "Академ. отпуск",
-  expelled: "Отчислен",
-  graduated: "Выпускник",
-} as const;
-
-export type StudentStatus = keyof typeof STUDENT_STATUSES;
-
-export const isStudentStatus = (v: string | undefined): v is StudentStatus =>
-  v !== undefined && Object.hasOwn(STUDENT_STATUSES, v);
-
-// Поля приходят из FormData строками. Пустая строка значит «не указано».
-const blankToUndefined = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
-
-const optionalId = z.preprocess(blankToUndefined, z.coerce.number().int().positive().max(INT4_MAX).optional());
-
-const text = (max: number, empty: string, long: string) => z.string().trim().min(1, empty).max(max, long);
+import { blankToUndefined, optionalId, requiredId, text } from "@/lib/form-fields";
+import { STUDENT_STATUSES, type StudentStatus } from "./constants";
 
 const MIN_ADMISSION_YEAR = 1990;
 
@@ -83,14 +64,12 @@ export const studentSchema = z
 export type StudentInput = z.output<typeof studentSchema>;
 
 // Действия карточки: поля скрытые, приходят из FormData строками.
-const requiredId = (message: string) => z.coerce.number({ error: message }).int(message).positive(message).max(INT4_MAX, message);
-
 /** Архив и восстановление ждут только id студента. */
 export const studentIdSchema = z.object({ id: requiredId("Не выбран студент") });
 
 export const transferSchema = z.object({
   id: requiredId("Не выбран студент"),
-  groupId: z.preprocess(blankToUndefined, requiredId("Выберите группу")),
+  groupId: requiredId("Выберите группу"),
 });
 
 export const studentStatusSchema = z.object({

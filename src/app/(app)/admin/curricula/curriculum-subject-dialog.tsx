@@ -9,14 +9,14 @@
 
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { deleteCurriculumSubjectAction, saveCurriculumSubjectAction } from "@/server/catalog/actions";
-import { CONTROL_FORMS } from "@/server/catalog/schemas";
+import { CONTROL_FORMS } from "@/server/catalog/constants";
 import type { FormState } from "@/server/forms";
 import { ConfirmAction } from "@/components/common/confirm-action";
 import { FormDialog } from "@/components/common/form-dialog";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { SelectField } from "@/components/common/select-field";
 
 export type PlanRow = {
   id: number;
@@ -74,27 +74,15 @@ function Fields({ scope, subjects, row, state }: { scope: Scope; subjects: Subje
       <input type="hidden" name="specialtyId" value={scope.specialtyId} />
       <input type="hidden" name="semesterNo" value={scope.semesterNo} />
 
-      <Field data-invalid={errors.subjectId ? true : undefined}>
-        <FieldLabel htmlFor="cs-subject">Дисциплина</FieldLabel>
-        <Select name="subjectId" items={subjectItems} defaultValue={row ? String(row.subjectId) : null}>
-          <SelectTrigger
-            id="cs-subject"
-            className="w-full"
-            aria-invalid={errors.subjectId ? true : undefined}
-            aria-describedby={errors.subjectId ? "cs-subject-error" : undefined}
-          >
-            <SelectValue placeholder="Выберите дисциплину" />
-          </SelectTrigger>
-          <SelectContent>
-            {subjectItems.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <FieldError id="cs-subject-error">{errors.subjectId?.[0]}</FieldError>
-      </Field>
+      <SelectField
+        id="cs-subject"
+        name="subjectId"
+        label="Дисциплина"
+        placeholder="Выберите дисциплину"
+        options={subjectItems}
+        defaultValue={row ? String(row.subjectId) : undefined}
+        error={errors.subjectId?.[0]}
+      />
 
       <div className="grid grid-cols-2 gap-4">
         <Field data-invalid={errors.hours ? true : undefined}>
@@ -125,27 +113,15 @@ function Fields({ scope, subjects, row, state }: { scope: Scope; subjects: Subje
         </Field>
       </div>
 
-      <Field data-invalid={errors.controlForm ? true : undefined}>
-        <FieldLabel htmlFor="cs-control">Форма контроля</FieldLabel>
-        <Select name="controlForm" items={controlItems} defaultValue={row?.controlForm ?? null}>
-          <SelectTrigger
-            id="cs-control"
-            className="w-full"
-            aria-invalid={errors.controlForm ? true : undefined}
-            aria-describedby={errors.controlForm ? "cs-control-error" : undefined}
-          >
-            <SelectValue placeholder="Выберите форму контроля" />
-          </SelectTrigger>
-          <SelectContent>
-            {controlItems.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <FieldError id="cs-control-error">{errors.controlForm?.[0]}</FieldError>
-      </Field>
+      <SelectField
+        id="cs-control"
+        name="controlForm"
+        label="Форма контроля"
+        placeholder="Выберите форму контроля"
+        options={controlItems}
+        defaultValue={row?.controlForm}
+        error={errors.controlForm?.[0]}
+      />
       <FieldError>{errors.semesterNo?.[0] ?? errors.specialtyId?.[0]}</FieldError>
     </>
   );

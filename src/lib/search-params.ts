@@ -35,7 +35,7 @@ export function spPage(sp: SP): number {
 }
 
 /** Номер страницы не дальше последней (после удаления или смены фильтра); пустой список — страница 1. */
-export function clampPage(page: number, total: number): number {
-  const last = Math.max(1, Math.ceil(total / PAGE_SIZE));
+export function clampPage(page: number, total: number, pageSize: number): number {
+  const last = Math.max(1, Math.ceil(total / pageSize));
   return Math.min(Math.max(1, page), last);
 }

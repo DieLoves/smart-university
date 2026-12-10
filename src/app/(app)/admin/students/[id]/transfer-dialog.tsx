@@ -10,7 +10,7 @@ import { ArrowRightLeft } from "lucide-react";
 import { transferStudentAction } from "@/server/students/actions";
 import { FormDialog } from "@/components/common/form-dialog";
 import { Button } from "@/components/ui/button";
-import { SelectField } from "../../structure/select-field";
+import { SelectField } from "@/components/common/select-field";
 
 export function TransferDialog({
   studentId,

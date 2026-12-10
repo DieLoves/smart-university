@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { adminAction } from "@/server/admin-action";
 import type { FormState } from "@/server/forms";
-import { deleteSchema, teacherSchema } from "./schemas";
+import { deleteSchema } from "@/lib/form-fields";
+import { teacherSchema } from "./schemas";
 import { deleteTeacher, saveTeacher } from "./service";
 
 // Для useActionState: (prev, formData) => FormState. Без id запись создаётся, с id — изменяется.

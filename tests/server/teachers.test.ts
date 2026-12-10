@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma, type Actor } from "@/server/db";
 import { writeErrorState } from "@/server/forms";
-import { getTeacher, listTeachers, listTeachersForSelect, periodLabel } from "@/server/teachers/queries";
+import { periodLabel } from "@/lib/periods";
+import { getTeacher, listTeachers, listTeachersForSelect } from "@/server/teachers/queries";
 import { teacherSchema } from "@/server/teachers/schemas";
 import { deleteTeacher, saveTeacher } from "@/server/teachers/service";
 import { revalidatePath } from "next/cache";

@@ -1,11 +1,5 @@
 import { z } from "zod";
-import { INT4_MAX } from "@/lib/ids";
-
-// Поля приходят из FormData строками; пустая строка = «не выбрано».
-const blankToUndefined = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
-
-const requiredId = (empty: string) =>
-  z.preprocess(blankToUndefined, z.coerce.number({ error: empty }).int(empty).positive(empty).max(INT4_MAX, empty));
+import { blankToUndefined, requiredId } from "@/lib/form-fields";
 
 export const assignmentSchema = z.object({
   teacherId: requiredId("Выберите преподавателя"),

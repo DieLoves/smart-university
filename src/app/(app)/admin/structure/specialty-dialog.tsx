@@ -15,7 +15,7 @@ import { FormDialog } from "@/components/common/form-dialog";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { SelectField, type Option } from "./select-field";
+import { SelectField, type Option } from "@/components/common/select-field";
 
 type Specialty = { id: number; name: string; code: string };
 

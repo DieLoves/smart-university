@@ -4,10 +4,10 @@
 
 import { UserCog } from "lucide-react";
 import { setStudentStatusAction } from "@/server/students/actions";
-import { STUDENT_STATUSES, type StudentStatus } from "@/server/students/schemas";
+import { STUDENT_STATUSES, type StudentStatus } from "@/server/students/constants";
 import { FormDialog } from "@/components/common/form-dialog";
 import { Button } from "@/components/ui/button";
-import { SelectField } from "../../structure/select-field";
+import { SelectField } from "@/components/common/select-field";
 
 const options = Object.entries(STUDENT_STATUSES).map(([value, label]) => ({ value, label }));
 

@@ -1,12 +1,5 @@
 import { z } from "zod";
-import { INT4_MAX } from "@/lib/ids";
-
-// Поля приходят из FormData строками. Пустая строка значит «не указано».
-const blankToUndefined = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
-
-const optionalId = z.preprocess(blankToUndefined, z.coerce.number().int().positive().max(INT4_MAX).optional());
-
-const text = (max: number, empty: string, long: string) => z.string().trim().min(1, empty).max(max, long);
+import { blankToUndefined, optionalId, text } from "@/lib/form-fields";
 
 export const teacherSchema = z.object({
   id: optionalId,
@@ -26,10 +19,6 @@ export const teacherSchema = z.object({
   phone: text(30, "Укажите телефон", "Телефон — не длиннее 30 символов"),
   department: text(200, "Укажите кафедру", "Кафедра — не длиннее 200 символов"),
   position: text(100, "Укажите должность", "Должность — не длиннее 100 символов"),
-});
-
-export const deleteSchema = z.object({
-  id: z.preprocess(blankToUndefined, z.coerce.number({ error: "Не выбрана запись" }).int().positive("Не выбрана запись").max(INT4_MAX, "Не выбрана запись")),
 });
 
 export type TeacherInput = z.output<typeof teacherSchema>;

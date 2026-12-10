@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma, withActor, type Actor } from "@/server/db";
 import { writeErrorState } from "@/server/forms";
 import { getCurricula, listClassrooms, listSubjects, listSubjectsForSelect } from "@/server/catalog/queries";
-import { CONTROL_FORMS, classroomSchema, curriculumSubjectSchema, subjectSchema } from "@/server/catalog/schemas";
+import { CONTROL_FORMS } from "@/server/catalog/constants";
+import { classroomSchema, curriculumSubjectSchema, subjectSchema } from "@/server/catalog/schemas";
 import {
   deleteClassroom,
   deleteCurriculumSubject,

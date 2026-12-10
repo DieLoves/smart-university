@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma, type Actor } from "@/server/db";
 import { listStudents, studentsPageSql } from "@/server/students/queries";
-import { STUDENT_STATUSES, studentSchema } from "@/server/students/schemas";
+import { STUDENT_STATUSES } from "@/server/students/constants";
+import { studentSchema } from "@/server/students/schemas";
 import { saveStudent } from "@/server/students/service";
 import {
   archiveStudentAction,

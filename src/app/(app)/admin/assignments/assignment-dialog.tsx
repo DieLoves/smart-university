@@ -7,59 +7,12 @@
 
 import { Plus, Trash2 } from "lucide-react";
 import { createAssignmentAction, deleteAssignmentAction } from "@/server/assignments/actions";
-import type { FormState } from "@/server/forms";
 import { ConfirmAction } from "@/components/common/confirm-action";
 import { FormDialog } from "@/components/common/form-dialog";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-
-export type Option = { value: string; label: string };
-
-export function SelectField({
-  name,
-  label,
-  placeholder,
-  options,
-  state,
-  defaultValue,
-  idPrefix,
-}: {
-  name: string;
-  label: string;
-  placeholder: string;
-  options: Option[];
-  state: FormState;
-  defaultValue?: string;
-  idPrefix: string;
-}) {
-  const error = state.fieldErrors?.[name]?.[0];
-  const id = `${idPrefix}-${name}`;
-  return (
-    <Field data-invalid={error ? true : undefined}>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Select name={name} items={options} defaultValue={defaultValue ?? null}>
-        <SelectTrigger
-          id={id}
-          className="w-full"
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? `${id}-error` : undefined}
-        >
-          <SelectValue placeholder={placeholder} />
-        </SelectTrigger>
-        <SelectContent>
-          {options.map((item) => (
-            <SelectItem key={item.value} value={item.value}>
-              {item.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <FieldError id={`${id}-error`}>{error}</FieldError>
-    </Field>
-  );
-}
+import { SelectField, type Option } from "@/components/common/select-field";
 
 export function AssignmentDialog({
   teachers,
@@ -94,38 +47,38 @@ export function AssignmentDialog({
       {(state) => (
         <>
           <SelectField
-            idPrefix="assignment"
+            id="assignment-periodId"
             name="periodId"
             label="Семестр"
             placeholder="Выберите семестр"
             options={periods}
-            state={state}
+            error={state.fieldErrors?.periodId?.[0]}
             defaultValue={defaultPeriodId ? String(defaultPeriodId) : undefined}
           />
           <SelectField
-            idPrefix="assignment"
+            id="assignment-groupId"
             name="groupId"
             label="Группа"
             placeholder="Выберите группу"
             options={groups}
-            state={state}
+            error={state.fieldErrors?.groupId?.[0]}
             defaultValue={defaultGroupId ? String(defaultGroupId) : undefined}
           />
           <SelectField
-            idPrefix="assignment"
+            id="assignment-subjectId"
             name="subjectId"
             label="Дисциплина"
             placeholder="Выберите дисциплину"
             options={subjects}
-            state={state}
+            error={state.fieldErrors?.subjectId?.[0]}
           />
           <SelectField
-            idPrefix="assignment"
+            id="assignment-teacherId"
             name="teacherId"
             label="Преподаватель"
             placeholder="Выберите преподавателя"
             options={teachers}
-            state={state}
+            error={state.fieldErrors?.teacherId?.[0]}
             defaultValue={defaultTeacherId ? String(defaultTeacherId) : undefined}
           />
           <Field data-invalid={state.fieldErrors?.hours ? true : undefined}>

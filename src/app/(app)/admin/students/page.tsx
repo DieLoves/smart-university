@@ -6,7 +6,7 @@ import { Archive } from "lucide-react";
 import { requireRole } from "@/server/auth/session";
 import { listFacultiesForSelect, listGroupsForSelect } from "@/server/structure/queries";
 import { listStudents } from "@/server/students/queries";
-import { STUDENT_STATUSES, isStudentStatus, type StudentStatus } from "@/server/students/schemas";
+import { STUDENT_STATUSES, isStudentStatus, type StudentStatus } from "@/server/students/constants";
 import { PAGE_SIZE, spInt, spString, spPage, type SP } from "@/lib/search-params";
 import { cn } from "@/lib/utils";
 import { DataTable } from "@/components/common/data-table";

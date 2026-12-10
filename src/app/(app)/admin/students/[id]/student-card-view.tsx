@@ -1,5 +1,5 @@
 import type { StudentCard } from "@/server/students/queries";
-import { STUDENT_STATUSES } from "@/server/students/schemas";
+import { STUDENT_STATUSES } from "@/server/students/constants";
 import { formatDateTime, formatGpa } from "@/lib/format";
 import { DataTable } from "@/components/common/data-table";
 import { EmptyState } from "@/components/common/empty-state";

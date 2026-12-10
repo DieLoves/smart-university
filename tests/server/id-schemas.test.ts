@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { assignmentSchema, deleteAssignmentSchema, reassignSchema } from "@/server/assignments/schemas";
-import { curriculumSubjectSchema, deleteSchema as catalogDelete } from "@/server/catalog/schemas";
+import { deleteSchema as catalogDelete } from "@/lib/form-fields";
+import { curriculumSubjectSchema } from "@/server/catalog/schemas";
 import { studentIdSchema, studentStatusSchema, transferSchema } from "@/server/students/schemas";
-import { deleteSchema as structureDelete, groupSchema, specialtySchema } from "@/server/structure/schemas";
-import { deleteSchema as teachersDelete } from "@/server/teachers/schemas";
+import { groupSchema, specialtySchema } from "@/server/structure/schemas";
 
 // Идентификаторы в БД — int4: всё, что больше, должно быть ошибкой формы, а не аварией PostgreSQL (22003).
 const BIG = "3000000000";
@@ -11,9 +11,9 @@ const MAX = "2147483647";
 
 describe("id fields are capped at int4", () => {
   it.each([
-    ["structure delete", () => structureDelete.safeParse({ id: BIG }), () => structureDelete.safeParse({ id: MAX })],
+    ["structure delete", () => catalogDelete.safeParse({ id: BIG }), () => catalogDelete.safeParse({ id: MAX })],
     ["catalog delete", () => catalogDelete.safeParse({ id: BIG }), () => catalogDelete.safeParse({ id: MAX })],
-    ["teachers delete", () => teachersDelete.safeParse({ id: BIG }), () => teachersDelete.safeParse({ id: MAX })],
+    ["teachers delete", () => catalogDelete.safeParse({ id: BIG }), () => catalogDelete.safeParse({ id: MAX })],
     ["student id", () => studentIdSchema.safeParse({ id: BIG }), () => studentIdSchema.safeParse({ id: MAX })],
     [
       "student status",

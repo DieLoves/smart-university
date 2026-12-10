@@ -1,6 +1,7 @@
 import "server-only";
 import { prisma } from "@/server/db";
-import { periodLabel } from "@/server/teachers/queries";
+import { periodLabel } from "@/lib/periods";
+import { byRu } from "@/lib/sort";
 
 export type AssignmentRow = {
   id: number;
@@ -14,8 +15,6 @@ export type AssignmentRow = {
 };
 
 export type PeriodOption = { id: number; label: string; current: boolean };
-
-const byRu = (a: string, b: string) => a.localeCompare(b, "ru");
 
 /**
  * Назначения «преподаватель × дисциплина × группа» выбранного семестра. Без periodId — текущий

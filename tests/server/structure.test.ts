@@ -8,7 +8,8 @@ import {
   listGroupsForSelect,
   listSpecialtiesForSelect,
 } from "@/server/structure/queries";
-import { deleteSchema, facultySchema, groupSchema, specialtySchema } from "@/server/structure/schemas";
+import { deleteSchema } from "@/lib/form-fields";
+import { facultySchema, groupSchema, specialtySchema } from "@/server/structure/schemas";
 import {
   deleteFaculty,
   deleteGroup,

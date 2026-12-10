@@ -13,7 +13,7 @@ import { FormDialog } from "@/components/common/form-dialog";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { SelectField } from "@/components/common/select-field";
 
 export type StudentFormData = {
   id: number;
@@ -131,27 +131,14 @@ function StudentFields({ student, groups, state }: { student?: StudentFormData; 
         placeholder="2026"
       />
       {student ? null : (
-        <Field data-invalid={groupError ? true : undefined}>
-          <FieldLabel htmlFor="student-groupId">Группа</FieldLabel>
-          <Select name="groupId" items={groupItems} defaultValue={null}>
-            <SelectTrigger
-              id="student-groupId"
-              className="w-full"
-              aria-invalid={groupError ? true : undefined}
-              aria-describedby={groupError ? "student-groupId-error" : undefined}
-            >
-              <SelectValue placeholder="Выберите группу" />
-            </SelectTrigger>
-            <SelectContent>
-              {groupItems.map((item) => (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <FieldError id="student-groupId-error">{groupError}</FieldError>
-        </Field>
+        <SelectField
+          id="student-groupId"
+          name="groupId"
+          label="Группа"
+          placeholder="Выберите группу"
+          options={groupItems}
+          error={groupError}
+        />
       )}
     </>
   );

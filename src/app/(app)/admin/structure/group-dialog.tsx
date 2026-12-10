@@ -13,7 +13,7 @@ import { FormDialog } from "@/components/common/form-dialog";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { SelectField, type Option } from "./select-field";
+import { SelectField, type Option } from "@/components/common/select-field";
 
 type Group = { id: number; name: string; admissionYear: number };
 

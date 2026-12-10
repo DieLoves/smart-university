@@ -9,7 +9,7 @@
 
 import { Archive, ArchiveRestore } from "lucide-react";
 import { archiveStudentAction, restoreStudentAction } from "@/server/students/actions";
-import type { StudentStatus } from "@/server/students/schemas";
+import type { StudentStatus } from "@/server/students/constants";
 import { ConfirmAction } from "@/components/common/confirm-action";
 import { Button } from "@/components/ui/button";
 import { StatusDialog } from "./status-dialog";

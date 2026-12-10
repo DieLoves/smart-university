@@ -6,7 +6,7 @@ import { UserRoundPen } from "lucide-react";
 import { reassignTeacherAction } from "@/server/assignments/actions";
 import { FormDialog } from "@/components/common/form-dialog";
 import { Button } from "@/components/ui/button";
-import { SelectField, type Option } from "./assignment-dialog";
+import { SelectField, type Option } from "@/components/common/select-field";
 
 export function ReassignDialog({
   assignment,
@@ -35,12 +35,12 @@ export function ReassignDialog({
         <>
           <input type="hidden" name="id" value={assignment.id} />
           <SelectField
-            idPrefix={`reassign-${assignment.id}`}
+            id={`reassign-${assignment.id}-teacherId`}
             name="teacherId"
             label="Преподаватель"
             placeholder="Выберите преподавателя"
             options={teachers}
-            state={state}
+            error={state.fieldErrors?.teacherId?.[0]}
             defaultValue={String(assignment.teacherId)}
           />
         </>

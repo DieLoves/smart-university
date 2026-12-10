@@ -41,7 +41,7 @@ async function TeachersContent({ searchParams }: { searchParams: Promise<SP> }) 
   let page = spPage(sp);
   let result = await listTeachers({ q, department, page });
   // Страница за последней (удалили строку, сменили ссылку) — показываем последнюю.
-  const clamped = clampPage(page, result.total);
+  const clamped = clampPage(page, result.total, PAGE_SIZE);
   if (clamped !== page) {
     page = clamped;
     result = await listTeachers({ q, department, page });

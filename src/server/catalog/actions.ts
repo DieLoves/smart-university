@@ -2,7 +2,8 @@
 
 import { adminAction } from "@/server/admin-action";
 import type { FormState } from "@/server/forms";
-import { classroomSchema, curriculumSubjectSchema, deleteSchema, subjectSchema } from "./schemas";
+import { deleteSchema } from "@/lib/form-fields";
+import { classroomSchema, curriculumSubjectSchema, subjectSchema } from "./schemas";
 import {
   deleteClassroom,
   deleteCurriculumSubject,

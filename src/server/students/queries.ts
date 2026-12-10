@@ -2,7 +2,7 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/server/db";
 import { PAGE_SIZE, clampPage } from "@/lib/search-params";
-import { STUDENT_STATUSES, isStudentStatus, type StudentStatus } from "./schemas";
+import { STUDENT_STATUSES, isStudentStatus, type StudentStatus } from "./constants";
 
 export type StudentRow = {
   id: number;
@@ -87,7 +87,7 @@ export async function listStudents(p: StudentListParams): Promise<{ rows: Studen
     Prisma.sql`SELECT count(*) AS count ${fromJoins} WHERE ${whereOf(p)}`,
   );
   const total = Number(count);
-  const page = clampPage(p.page, total);
+  const page = clampPage(p.page, total, PAGE_SIZE);
 
   const rows = total === 0 ? [] : await prisma.$queryRaw<Row[]>(studentsPageSql(p, page));
   return {

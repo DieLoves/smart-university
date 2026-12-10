@@ -1,6 +1,7 @@
 import "server-only";
 import { withActor, type Actor } from "@/server/db";
-import type { StudentInput, StudentStatus } from "./schemas";
+import type { StudentInput } from "./schemas";
+import type { StudentStatus } from "./constants";
 
 // Запись — в withActor: триггер admin-only (0010) видит, кто пишет.
 

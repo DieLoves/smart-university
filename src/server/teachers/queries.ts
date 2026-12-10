@@ -1,6 +1,8 @@
 import "server-only";
 import { prisma } from "@/server/db";
 import { PAGE_SIZE } from "@/lib/search-params";
+import { periodLabel } from "@/lib/periods";
+import { byRu } from "@/lib/sort";
 import type { Prisma } from "@/generated/prisma/client";
 
 export type TeacherRow = {
@@ -29,15 +31,8 @@ export type TeacherCard = {
   courses: { id: number; subject: string; group: string; period: string; hours: number }[];
 };
 
-/** «Осень 2026» — учебный год начинается осенью; «Весна 2027» — весна следующего календарного года. */
-export function periodLabel(yearStart: number, term: string): string {
-  return term === "fall" ? `Осень ${yearStart}` : `Весна ${yearStart + 1}`;
-}
-
 const fullNameOf = (t: { lastName: string; firstName: string; middleName: string | null }) =>
   [t.lastName, t.firstName, t.middleName].filter(Boolean).join(" ");
-
-const byRu = (a: string, b: string) => a.localeCompare(b, "ru");
 
 /**
  * Преподаватели по фамилии, страница по PAGE_SIZE. Поиск — каждое слово запроса должно встретиться

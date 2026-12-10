@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma, withActor, type Actor } from "@/server/db";
 import { writeErrorState } from "@/server/forms";
-import { clampPage, spInt, spPage, spString } from "@/lib/search-params";
+import { spInt, spPage, spString } from "@/lib/search-params";
 import { FACTORY_ADMIN_EMAIL } from "../db/factory";
 
 // forms.ts is server-only; in Vitest the marker module just needs to load.
@@ -124,9 +124,4 @@ describe("search params", () => {
     expect(spString({ q: ["a", "b"] }, "q")).toBe("a");
   });
 
-  it("clamps the page to the last one", () => {
-    expect(clampPage(9, 30)).toBe(2);
-    expect(clampPage(1, 0)).toBe(1);
-    expect(clampPage(2, 50)).toBe(2);
-  });
 });
