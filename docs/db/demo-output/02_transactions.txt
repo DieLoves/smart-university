@@ -1,0 +1,178 @@
+
+=== 1. COMMIT: изменения фиксируются и видны после завершения транзакции ===
+CREATE TEMP TABLE demo_accounts (id int PRIMARY KEY, owner text NOT NULL, balance int NOT NULL CHECK (balance >= 0));
+INSERT INTO demo_accounts VALUES (1, 'Анна', 100), (2, 'Борис', 50);
+BEGIN;
+UPDATE demo_accounts SET balance = balance - 30 WHERE id = 1;
+UPDATE demo_accounts SET balance = balance + 30 WHERE id = 2;
+SELECT * FROM demo_accounts ORDER BY id;
++----+-------+---------+
+| id | owner | balance |
++----+-------+---------+
+|  1 | Анна  |      70 |
+|  2 | Борис |      80 |
++----+-------+---------+
+(2 rows)
+
+COMMIT;
+--- после COMMIT значения сохранены ---
+SELECT * FROM demo_accounts ORDER BY id;
++----+-------+---------+
+| id | owner | balance |
++----+-------+---------+
+|  1 | Анна  |      70 |
+|  2 | Борис |      80 |
++----+-------+---------+
+(2 rows)
+
+
+=== 2. ROLLBACK: изменения отменяются целиком ===
+BEGIN;
+UPDATE demo_accounts SET balance = 0 WHERE id = 1;
+--- внутри транзакции ---
+SELECT * FROM demo_accounts ORDER BY id;
++----+-------+---------+
+| id | owner | balance |
++----+-------+---------+
+|  1 | Анна  |       0 |
+|  2 | Борис |      80 |
++----+-------+---------+
+(2 rows)
+
+ROLLBACK;
+--- после ROLLBACK прежние значения ---
+SELECT * FROM demo_accounts ORDER BY id;
++----+-------+---------+
+| id | owner | balance |
++----+-------+---------+
+|  1 | Анна  |      70 |
+|  2 | Борис |      80 |
++----+-------+---------+
+(2 rows)
+
+
+=== 3. Атомарность: ошибка во втором шаге отменяет и первый (CHECK balance >= 0) ===
+BEGIN;
+UPDATE demo_accounts SET balance = balance + 500 WHERE id = 2;
+UPDATE demo_accounts SET balance = balance - 500 WHERE id = 1;
+psql:<stdin>:36: ERROR:  new row for relation "demo_accounts" violates check constraint "demo_accounts_balance_check"
+DETAIL:  Failing row contains (1, Анна, -430).
+--- транзакция в состоянии «прервана»: следующие команды игнорируются ---
+SELECT * FROM demo_accounts ORDER BY id;
+psql:<stdin>:38: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+COMMIT;
+--- COMMIT прерванной транзакции = ROLLBACK; значения прежние ---
+SELECT * FROM demo_accounts ORDER BY id;
++----+-------+---------+
+| id | owner | balance |
++----+-------+---------+
+|  1 | Анна  |      70 |
+|  2 | Борис |      80 |
++----+-------+---------+
+(2 rows)
+
+
+=== 4. SAVEPOINT: частичный откат внутри транзакции ===
+BEGIN;
+UPDATE demo_accounts SET balance = balance + 1 WHERE id = 1;
+SAVEPOINT after_first;
+UPDATE demo_accounts SET balance = balance + 1000 WHERE id = 1;
+ROLLBACK TO after_first;
+COMMIT;
+--- сохранён только первый шаг (+1) ---
+SELECT * FROM demo_accounts ORDER BY id;
++----+-------+---------+
+| id | owner | balance |
++----+-------+---------+
+|  1 | Анна  |      71 |
+|  2 | Борис |      80 |
++----+-------+---------+
+(2 rows)
+
+
+=== 5. Откат при нарушении бизнес-правила на настоящих таблицах ===
+--- до: оценок студента 1 по курсу 1 ---
+SELECT count(*) AS grades_before FROM grades WHERE student_id = 1 AND course_id = 1 
+SELECT 9 AS "оценок до";
++-----------+
+| оценок до |
++-----------+
+|         9 |
++-----------+
+(1 row)
+
+BEGIN;
+SET LOCAL ROLE su_app;
+SELECT set_config('app.user_id', '2', true) AS "актор: преподаватель курса 1 (user 2)";
++---------------------------------------+
+| актор: преподаватель курса 1 (user 2) |
++---------------------------------------+
+| 2                                     |
++---------------------------------------+
+(1 row)
+
+--- шаг 1: допустимая оценка ставится ---
+INSERT INTO grades (course_id, student_id, kind, value, created_by) VALUES (1, 1, 'control', 4, 2) RETURNING id, value;
++-------+-------+
+|  id   | value |
++-------+-------+
+| 48894 |     4 |
++-------+-------+
+(1 row)
+
+--- шаг 2: оценка по чужому курсу 2 нарушает правило SU_NOT_COURSE_TEACHER ---
+INSERT INTO grades (course_id, student_id, kind, value, created_by) VALUES (2, 1, 'control', 5, 2);
+psql:<stdin>:66: ERROR:  SU_NOT_COURSE_TEACHER: оценки может выставлять только преподаватель этого курса или администратор
+CONTEXT:  PL/pgSQL function grade_check() line 36 at RAISE
+--- транзакция прервана, шаг 1 тоже не будет сохранён ---
+ROLLBACK;
+SELECT count(*) AS grades_after FROM grades WHERE student_id = 1 AND course_id = 1 
+SELECT 9 AS "оценок до", 9 AS "оценок после",
+       CASE WHEN 9 = 9 THEN 'OK: откат полный' ELSE 'FAIL' END AS "итог";
++-----------+--------------+------------------+
+| оценок до | оценок после |       итог       |
++-----------+--------------+------------------+
+|         9 |            9 | OK: откат полный |
++-----------+--------------+------------------+
+(1 row)
+
+
+=== 6. Откат бизнес-операции: архивирование студента процедурой sp_archive_student ===
+BEGIN;
+SET LOCAL ROLE su_app;
+SELECT set_config('app.user_id', '1', true) AS "актор: администратор (user 1)";
++-------------------------------+
+| актор: администратор (user 1) |
++-------------------------------+
+| 1                             |
++-------------------------------+
+(1 row)
+
+CALL sp_archive_student(1);
+--- внутри транзакции: студент в архиве, записи на курсы переведены в archived ---
+SELECT s.id, s.archived_at IS NOT NULL AS "в архиве",
+       (SELECT count(*) FROM enrollments e WHERE e.student_id = s.id AND e.status = 'archived') AS "записей archived",
+       (SELECT count(*) FROM enrollments e WHERE e.student_id = s.id AND e.status = 'active') AS "записей active"
+  FROM students s WHERE s.id = 1;
++----+----------+------------------+----------------+
+| id | в архиве | записей archived | записей active |
++----+----------+------------------+----------------+
+|  1 | t        |                4 |              0 |
++----+----------+------------------+----------------+
+(1 row)
+
+ROLLBACK;
+--- после ROLLBACK: студент снова активен ---
+SELECT s.id, s.archived_at IS NOT NULL AS "в архиве",
+       (SELECT count(*) FROM enrollments e WHERE e.student_id = s.id AND e.status = 'archived') AS "записей archived",
+       (SELECT count(*) FROM enrollments e WHERE e.student_id = s.id AND e.status = 'active') AS "записей active"
+  FROM students s WHERE s.id = 1;
++----+----------+------------------+----------------+
+| id | в архиве | записей archived | записей active |
++----+----------+------------------+----------------+
+|  1 | f        |                0 |              4 |
++----+----------+------------------+----------------+
+(1 row)
+
+
+Временная таблица demo_accounts исчезнет при выходе; настоящие данные не изменены.

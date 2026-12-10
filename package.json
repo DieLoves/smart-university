@@ -17,6 +17,9 @@
     "db:seed": "bun prisma/seed.ts",
     "db:reset": "bun scripts/prisma-reset.ts && bun scripts/db-admin.ts && bun prisma/seed.ts",
     "db:seed:load": "bun scripts/seed-load.ts",
+    "db:backup": "bun scripts/db-backup.ts",
+    "db:restore:check": "bun scripts/db-restore-check.ts",
+    "db:demo": "bun scripts/db-demo.ts",
     "db:test:reset": "bun scripts/db-test-reset.ts",
     "postinstall": "prisma generate"
   },

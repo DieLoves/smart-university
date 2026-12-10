@@ -1,0 +1,284 @@
+SELECT count(*) AS "студентов", (SELECT count(*) FROM grades) AS "оценок",
+       (SELECT count(*) FROM attendance) AS "отметок посещаемости" FROM students;
+ студентов | оценок | отметок посещаемости 
+-----------+--------+----------------------
+      5060 |  48868 |                68301
+(1 row)
+
+ANALYZE students;
+ANALYZE grades;
+ANALYZE attendance;
+ANALYZE schedule;
+
+=== 1. Поиск по ФИО: trigram GIN-индекс students_fio_trgm_idx ===
+--- прогрев кэша (результат не показывается) ---
+SELECT count(*) FROM students WHERE (last_name || ' ' || first_name || ' ' || coalesce(middle_name, '')) ILIKE '%иванов%';
+
+--- ПОСЛЕ (с индексом): подстрока из фамилии и имени ---
+EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF)
+SELECT id FROM students
+ WHERE (last_name || ' ' || first_name || ' ' || coalesce(middle_name, '')) ILIKE '%иванов ив%';
+                                                                 QUERY PLAN                                                                 
+--------------------------------------------------------------------------------------------------------------------------------------------
+ Bitmap Heap Scan on students (actual rows=0 loops=1)
+   Recheck Cond: (((((last_name || ' '::text) || first_name) || ' '::text) || COALESCE(middle_name, ''::text)) ~~* '%иванов ив%'::text)
+   Rows Removed by Index Recheck: 15
+   Heap Blocks: exact=15
+   ->  Bitmap Index Scan on students_fio_trgm_idx (actual rows=15 loops=1)
+         Index Cond: (((((last_name || ' '::text) || first_name) || ' '::text) || COALESCE(middle_name, ''::text)) ~~* '%иванов ив%'::text)
+ Planning Time: 4.687 ms
+ Execution Time: 0.253 ms
+(8 rows)
+
+
+--- ДО (индекс «отключён»): последовательное чтение всей таблицы ---
+BEGIN;
+SET LOCAL enable_indexscan = off;
+SET LOCAL enable_bitmapscan = off;
+EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF)
+SELECT id FROM students
+ WHERE (last_name || ' ' || first_name || ' ' || coalesce(middle_name, '')) ILIKE '%иванов ив%';
+                                                            QUERY PLAN                                                            
+----------------------------------------------------------------------------------------------------------------------------------
+ Seq Scan on students (actual rows=0 loops=1)
+   Filter: (((((last_name || ' '::text) || first_name) || ' '::text) || COALESCE(middle_name, ''::text)) ~~* '%иванов ив%'::text)
+   Rows Removed by Filter: 5060
+ Planning Time: 0.225 ms
+ Execution Time: 25.755 ms
+(5 rows)
+
+ROLLBACK;
+
+=== 2. Запрос внутри fn_student_gpa: оценки одного студента (индекс grades_student_id_course_id_idx) ===
+--- ПОСЛЕ ---
+EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) SELECT round(avg(value), 2) FROM grades WHERE student_id = 2500;
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
+ Aggregate (actual rows=1 loops=1)
+   ->  Index Scan using grades_student_id_course_id_idx on grades (actual rows=9 loops=1)
+         Index Cond: (student_id = 2500)
+ Planning Time: 0.337 ms
+ Execution Time: 0.067 ms
+(5 rows)
+
+--- ДО ---
+BEGIN;
+SET LOCAL enable_indexscan = off;
+SET LOCAL enable_bitmapscan = off;
+EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) SELECT round(avg(value), 2) FROM grades WHERE student_id = 2500;
+                    QUERY PLAN                    
+--------------------------------------------------
+ Aggregate (actual rows=1 loops=1)
+   ->  Seq Scan on grades (actual rows=9 loops=1)
+         Filter: (student_id = 2500)
+         Rows Removed by Filter: 48859
+ Planning Time: 0.136 ms
+ Execution Time: 14.535 ms
+(6 rows)
+
+ROLLBACK;
+
+=== 3. Запрос внутри fn_attendance_percent: посещаемость студента по курсу ===
+--- ПОСЛЕ ---
+EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF)
+SELECT count(*) FILTER (WHERE a.status IN ('present', 'late')) AS present, count(*) AS total
+  FROM attendance a JOIN schedule s ON s.id = a.lesson_id
+ WHERE a.student_id = 2500 AND s.course_id = (SELECT min(course_id) FROM enrollments WHERE student_id = 2500);
+                                                       QUERY PLAN                                                        
+-------------------------------------------------------------------------------------------------------------------------
+ Aggregate (actual rows=1 loops=1)
+   InitPlan 2
+     ->  Result (actual rows=1 loops=1)
+           InitPlan 1
+             ->  Limit (actual rows=1 loops=1)
+                   ->  Index Only Scan using enrollments_student_id_course_id_key on enrollments (actual rows=1 loops=1)
+                         Index Cond: (student_id = 2500)
+                         Heap Fetches: 0
+   ->  Hash Join (actual rows=7 loops=1)
+         Hash Cond: (a.lesson_id = s.id)
+         ->  Index Scan using attendance_student_id_idx on attendance a (actual rows=13 loops=1)
+               Index Cond: (student_id = 2500)
+         ->  Hash (actual rows=7 loops=1)
+               Buckets: 1024  Batches: 1  Memory Usage: 9kB
+               ->  Index Scan using schedule_course_id_idx on schedule s (actual rows=7 loops=1)
+                     Index Cond: (course_id = (InitPlan 2).col1)
+ Planning Time: 5.001 ms
+ Execution Time: 0.205 ms
+(18 rows)
+
+--- ДО ---
+BEGIN;
+SET LOCAL enable_indexscan = off;
+SET LOCAL enable_bitmapscan = off;
+EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF)
+SELECT count(*) FILTER (WHERE a.status IN ('present', 'late')) AS present, count(*) AS total
+  FROM attendance a JOIN schedule s ON s.id = a.lesson_id
+ WHERE a.student_id = 2500 AND s.course_id = (SELECT min(course_id) FROM enrollments WHERE student_id = 2500);
+                            QUERY PLAN                            
+------------------------------------------------------------------
+ Aggregate (actual rows=1 loops=1)
+   InitPlan 1
+     ->  Aggregate (actual rows=1 loops=1)
+           ->  Seq Scan on enrollments (actual rows=2 loops=1)
+                 Filter: (student_id = 2500)
+                 Rows Removed by Filter: 10268
+   ->  Nested Loop (actual rows=7 loops=1)
+         Join Filter: (a.lesson_id = s.id)
+         Rows Removed by Join Filter: 63
+         ->  Seq Scan on attendance a (actual rows=13 loops=1)
+               Filter: (student_id = 2500)
+               Rows Removed by Filter: 68288
+         ->  Materialize (actual rows=5 loops=13)
+               ->  Seq Scan on schedule s (actual rows=7 loops=1)
+                     Filter: (course_id = (InitPlan 1).col1)
+                     Rows Removed by Filter: 3739
+ Planning Time: 0.366 ms
+ Execution Time: 29.339 ms
+(18 rows)
+
+ROLLBACK;
+
+=== 4. Представления целиком. Функции в них вызываются на каждую строку, поэтому разница накапливается ===
+--- 4.1 v_student_rating, фрагмент из 100 студентов (функция fn_student_gpa) — ПОСЛЕ ---
+EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF)
+SELECT sum(fn_student_gpa(id)) FROM (SELECT id FROM students ORDER BY id LIMIT 100) t;
+                                      QUERY PLAN                                       
+---------------------------------------------------------------------------------------
+ Aggregate (actual rows=1 loops=1)
+   ->  Limit (actual rows=100 loops=1)
+         ->  Index Only Scan using students_pkey on students (actual rows=100 loops=1)
+               Heap Fetches: 40
+ Planning Time: 0.196 ms
+ Execution Time: 5.830 ms
+(6 rows)
+
+--- 4.1 ДО ---
+BEGIN;
+SET LOCAL enable_indexscan = off;
+SET LOCAL enable_bitmapscan = off;
+EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF)
+SELECT sum(fn_student_gpa(id)) FROM (SELECT id FROM students ORDER BY id LIMIT 100) t;
+                            QUERY PLAN                             
+-------------------------------------------------------------------
+ Aggregate (actual rows=1 loops=1)
+   ->  Limit (actual rows=100 loops=1)
+         ->  Sort (actual rows=100 loops=1)
+               Sort Key: students.id
+               Sort Method: top-N heapsort  Memory: 25kB
+               ->  Seq Scan on students (actual rows=5060 loops=1)
+ Planning Time: 0.130 ms
+ Execution Time: 1327.203 ms
+(8 rows)
+
+ROLLBACK;
+--- 4.2 v_academic_debts, фрагмент из 100 записей на курс (fn_attendance_percent) — ПОСЛЕ ---
+EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF)
+SELECT sum(fn_attendance_percent(student_id, course_id)) FROM (SELECT student_id, course_id FROM enrollments WHERE status = 'active' ORDER BY id LIMIT 100) t;
+                                       QUERY PLAN                                       
+----------------------------------------------------------------------------------------
+ Aggregate (actual rows=1 loops=1)
+   ->  Limit (actual rows=100 loops=1)
+         ->  Index Scan using enrollments_pkey on enrollments (actual rows=100 loops=1)
+               Filter: (status = 'active'::text)
+ Planning Time: 0.187 ms
+ Execution Time: 63.967 ms
+(6 rows)
+
+--- 4.2 ДО ---
+BEGIN;
+SET LOCAL enable_indexscan = off;
+SET LOCAL enable_bitmapscan = off;
+EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF)
+SELECT sum(fn_attendance_percent(student_id, course_id)) FROM (SELECT student_id, course_id FROM enrollments WHERE status = 'active' ORDER BY id LIMIT 100) t;
+                              QUERY PLAN                               
+-----------------------------------------------------------------------
+ Aggregate (actual rows=1 loops=1)
+   ->  Limit (actual rows=100 loops=1)
+         ->  Sort (actual rows=100 loops=1)
+               Sort Key: enrollments.id
+               Sort Method: top-N heapsort  Memory: 28kB
+               ->  Seq Scan on enrollments (actual rows=10270 loops=1)
+                     Filter: (status = 'active'::text)
+ Planning Time: 0.098 ms
+ Execution Time: 1090.717 ms
+(9 rows)
+
+ROLLBACK;
+
+=== 5. Полные запросы к представлениям на всех данных (с индексами) ===
+Без индексов тот же v_student_rating считался ~90 с (замер при подготовке демонстрации), с индексами — ниже.
+EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) SELECT * FROM v_student_rating ORDER BY rank LIMIT 20;
+                                                              QUERY PLAN                                                              
+--------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual rows=20 loops=1)
+   ->  Sort (actual rows=20 loops=1)
+         Sort Key: (rank() OVER (?))
+         Sort Method: top-N heapsort  Memory: 27kB
+         ->  WindowAgg (actual rows=5060 loops=1)
+               ->  Sort (actual rows=5060 loops=1)
+                     Sort Key: (fn_student_gpa(st.id)) DESC
+                     Sort Method: quicksort  Memory: 630kB
+                     ->  Hash Join (actual rows=5060 loops=1)
+                           Hash Cond: (st.group_id = g.id)
+                           ->  Seq Scan on students st (actual rows=5060 loops=1)
+                                 Filter: ((archived_at IS NULL) AND (status = 'studying'::text) AND (fn_student_gpa(id) IS NOT NULL))
+                           ->  Hash (actual rows=208 loops=1)
+                                 Buckets: 1024  Batches: 1  Memory Usage: 17kB
+                                 ->  Seq Scan on groups g (actual rows=208 loops=1)
+ Planning Time: 0.750 ms
+ Execution Time: 311.427 ms
+(17 rows)
+
+EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) SELECT count(*) FROM v_academic_debts;
+                                                               QUERY PLAN                                                               
+----------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate (actual rows=1 loops=1)
+   ->  Append (actual rows=272 loops=1)
+         CTE base
+           ->  Hash Join (actual rows=10270 loops=1)
+                 Hash Cond: (ts.subject_id = sj.id)
+                 ->  Hash Join (actual rows=10270 loops=1)
+                       Hash Cond: (e.course_id = ts.id)
+                       ->  Hash Join (actual rows=10270 loops=1)
+                             Hash Cond: (st.group_id = g.id)
+                             ->  Hash Join (actual rows=10270 loops=1)
+                                   Hash Cond: (e.student_id = st.id)
+                                   ->  Seq Scan on enrollments e (actual rows=10270 loops=1)
+                                         Filter: (status = 'active'::text)
+                                   ->  Hash (actual rows=5060 loops=1)
+                                         Buckets: 8192  Batches: 1  Memory Usage: 522kB
+                                         ->  Seq Scan on students st (actual rows=5060 loops=1)
+                                               Filter: ((archived_at IS NULL) AND (status = ANY ('{studying,academic_leave}'::text[])))
+                             ->  Hash (actual rows=208 loops=1)
+                                   Buckets: 1024  Batches: 1  Memory Usage: 17kB
+                                   ->  Seq Scan on groups g (actual rows=208 loops=1)
+                       ->  Hash (actual rows=436 loops=1)
+                             Buckets: 1024  Batches: 1  Memory Usage: 26kB
+                             ->  Seq Scan on teacher_subjects ts (actual rows=436 loops=1)
+                 ->  Hash (actual rows=12 loops=1)
+                       Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                       ->  Seq Scan on subjects sj (actual rows=12 loops=1)
+         ->  CTE Scan on base b (actual rows=229 loops=1)
+               Filter: (fn_course_avg(student_id, course_id) < 3.0)
+               Rows Removed by Filter: 10041
+         ->  CTE Scan on base b_1 (actual rows=40 loops=1)
+               Filter: (fn_attendance_percent(student_id, course_id) < '50'::numeric)
+               Rows Removed by Filter: 10230
+         ->  Hash Semi Join (actual rows=3 loops=1)
+               Hash Cond: (b_2.course_id = x.course_id)
+               Join Filter: (NOT (ANY ((x.id = (hashed SubPlan 3).col1) AND (b_2.student_id = (hashed SubPlan 3).col2))))
+               Rows Removed by Join Filter: 5
+               ->  CTE Scan on base b_2 (actual rows=10270 loops=1)
+               ->  Hash (actual rows=1 loops=1)
+                     Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                     ->  Seq Scan on exams x (actual rows=1 loops=1)
+                           Filter: ((kind = 'exam'::text) AND (closes_at < now()))
+                           Rows Removed by Filter: 2
+               SubPlan 3
+                 ->  Seq Scan on exam_results r (actual rows=22 loops=1)
+                       Filter: ((passed IS TRUE) AND (status = ANY ('{finished,expired}'::text[])))
+                       Rows Removed by Filter: 8
+ Planning Time: 6.814 ms
+ Execution Time: 438.201 ms
+(48 rows)
+

@@ -1,0 +1,206 @@
+BEGIN;
+
+=== 1. Роли кластера (как \du) ===
+SELECT rolname AS "Роль", rolcanlogin AS "Вход", rolsuper AS "Суперпользователь",
+       rolcreatedb AS "CREATEDB", rolcreaterole AS "CREATEROLE"
+  FROM pg_roles
+ WHERE rolname ~ '^(su_|t_demo)'
+ ORDER BY rolname;
++------------+------+-------------------+----------+------------+
+|    Роль    | Вход | Суперпользователь | CREATEDB | CREATEROLE |
++------------+------+-------------------+----------+------------+
+| su_admin   | t    | f                 | f        | f          |
+| su_app     | t    | f                 | f        | f          |
+| su_owner   | t    | t                 | t        | t          |
+| su_reader  | t    | f                 | f        | f          |
+| su_teacher | f    | f                 | f        | f          |
+| t_demo1    | t    | f                 | f        | f          |
+| t_demo2    | t    | f                 | f        | f          |
++------------+------+-------------------+----------+------------+
+(7 rows)
+
+
+=== 2. Членство в ролях: логины преподавателей наследуют права группы su_teacher ===
+SELECT m.rolname AS "Логин", g.rolname AS "Входит в группу", am.inherit_option AS "Наследует права",
+       am.admin_option AS "Может передавать"
+  FROM pg_auth_members am
+  JOIN pg_roles g ON g.oid = am.roleid
+  JOIN pg_roles m ON m.oid = am.member
+ WHERE g.rolname ~ '^su_' AND m.rolname ~ '^(su_|t_demo)'
+ ORDER BY 1, 2;
++---------+-----------------+-----------------+------------------+
+|  Логин  | Входит в группу | Наследует права | Может передавать |
++---------+-----------------+-----------------+------------------+
+| t_demo1 | su_teacher      | t               | f                |
+| t_demo2 | su_teacher      | t               | f                |
++---------+-----------------+-----------------+------------------+
+(2 rows)
+
+
+=== 3. Матрица прав на таблицы (S=SELECT, I=INSERT, U=UPDATE, D=DELETE) ===
+SELECT t.tbl AS "Таблица",
+       string_agg(r.rolname || ':' ||
+           CASE WHEN has_table_privilege(r.rolname, 'public.' || t.tbl, 'SELECT') THEN 'S' ELSE '-' END ||
+           CASE WHEN has_table_privilege(r.rolname, 'public.' || t.tbl, 'INSERT') THEN 'I' ELSE '-' END ||
+           CASE WHEN has_table_privilege(r.rolname, 'public.' || t.tbl, 'UPDATE') THEN 'U' ELSE '-' END ||
+           CASE WHEN has_table_privilege(r.rolname, 'public.' || t.tbl, 'DELETE') THEN 'D' ELSE '-' END,
+           '  ' ORDER BY r.rolname) AS "su_admin / su_app / su_reader / su_teacher"
+  FROM (VALUES ('students'), ('grades'), ('attendance'), ('schedule'), ('users'),
+               ('audit_logs'), ('grade_history'), ('exam_results')) AS t(tbl)
+ CROSS JOIN (SELECT rolname FROM pg_roles WHERE rolname IN ('su_admin', 'su_app', 'su_reader', 'su_teacher')) r
+ GROUP BY t.tbl
+ ORDER BY t.tbl;
++---------------+-------------------------------------------------------------+
+|    Таблица    |         su_admin / su_app / su_reader / su_teacher          |
++---------------+-------------------------------------------------------------+
+| attendance    | su_admin:SIUD  su_app:SIUD  su_reader:----  su_teacher:SIU- |
+| audit_logs    | su_admin:S---  su_app:S---  su_reader:----  su_teacher:---- |
+| exam_results  | su_admin:S---  su_app:S---  su_reader:----  su_teacher:S--- |
+| grade_history | su_admin:S---  su_app:S---  su_reader:----  su_teacher:S--- |
+| grades        | su_admin:SIUD  su_app:SIUD  su_reader:----  su_teacher:SIU- |
+| schedule      | su_admin:SIUD  su_app:SIUD  su_reader:----  su_teacher:S--- |
+| students      | su_admin:SIUD  su_app:SIUD  su_reader:----  su_teacher:S--- |
+| users         | su_admin:SIUD  su_app:SIUD  su_reader:----  su_teacher:---- |
++---------------+-------------------------------------------------------------+
+(8 rows)
+
+
+=== 4. Выданные права на таблицу students (как \dp students) ===
+                                    Access privileges
++--------+----------+-------+----------------------------+-------------------+----------+
+| Schema |   Name   | Type  |     Access privileges      | Column privileges | Policies |
++--------+----------+-------+----------------------------+-------------------+----------+
+| public | students | table | su_owner=arwdDxtm/su_owner+|                   |          |
+|        |          |       | su_app=arwd/su_owner      +|                   |          |
+|        |          |       | su_admin=arwd/su_owner    +|                   |          |
+|        |          |       | su_teacher=r/su_owner      |                   |          |
++--------+----------+-------+----------------------------+-------------------+----------+
+(1 row)
+
+
+=== 5. su_reader читает только отчётные представления v_* ===
+SELECT string_agg(table_name, ', ' ORDER BY table_name) AS "su_reader: SELECT на"
+  FROM information_schema.role_table_grants
+ WHERE grantee = 'su_reader' AND privilege_type = 'SELECT';
++--------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+|                                                                           su_reader: SELECT на                                                                           |
++--------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+| v_academic_debts, v_attendance_stats, v_exam_results_summary, v_schedule_full, v_student_card, v_student_performance, v_student_rating, v_teacher_load, v_top10_students |
++--------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+(1 row)
+
+
+=== 6. Отказы ===
+--- 6.1 su_teacher (логин t_demo1) пытается удалить студента: нет права DELETE ---
+SET SESSION AUTHORIZATION t_demo1;
+SELECT session_user AS "сессия", pg_has_role(session_user, 'su_teacher', 'MEMBER') AS "член su_teacher";
++---------+-----------------+
+| сессия  | член su_teacher |
++---------+-----------------+
+| t_demo1 | t               |
++---------+-----------------+
+(1 row)
+
+SAVEPOINT s;
+DELETE FROM students WHERE id = 1;
+psql:<stdin>:58: ERROR:  permission denied for table students
+ROLLBACK TO s;
+--- 6.2 t_demo1 пытается изменить студента: нет права UPDATE ---
+SAVEPOINT s;
+UPDATE students SET phone = '+7 000 000 00 00' WHERE id = 1;
+psql:<stdin>:63: ERROR:  permission denied for table students
+ROLLBACK TO s;
+--- 6.3 t_demo1 читает чужие секреты (users): нет права SELECT ---
+SAVEPOINT s;
+SELECT count(*) FROM users;
+psql:<stdin>:68: ERROR:  permission denied for table users
+ROLLBACK TO s;
+--- 6.4 t_demo1 ставит оценку по чужому курсу (курс 2 ведёт t_demo2): правило в БД ---
+SAVEPOINT s;
+INSERT INTO grades (course_id, student_id, kind, value, created_by)
+VALUES (2, 1, 'control', 5, 2);
+psql:<stdin>:74: ERROR:  SU_NOT_COURSE_TEACHER: оценки может выставлять только преподаватель этого курса или администратор
+CONTEXT:  PL/pgSQL function grade_check() line 36 at RAISE
+ROLLBACK TO s;
+--- 6.5 t_demo1 ставит оценку по своему курсу 1: разрешено (потом ROLLBACK) ---
+SAVEPOINT s;
+INSERT INTO grades (course_id, student_id, kind, value, created_by)
+VALUES (1, 1, 'control', 5, 2)
+RETURNING id, course_id, student_id, kind, value;
++-------+-----------+------------+---------+-------+
+|  id   | course_id | student_id |  kind   | value |
++-------+-----------+------------+---------+-------+
+| 48893 |         1 |          1 | control |     5 |
++-------+-----------+------------+---------+-------+
+(1 row)
+
+ROLLBACK TO s;
+--- 6.6 t_demo1 пытается подделать журнал оценок: нет права INSERT ---
+SAVEPOINT s;
+INSERT INTO grade_history (grade_id, student_id, course_id, operation, new_value)
+VALUES (1, 1, 1, 'INSERT', 5);
+psql:<stdin>:87: ERROR:  permission denied for table grade_history
+ROLLBACK TO s;
+RESET SESSION AUTHORIZATION;
+--- 6.7 su_reader читает представление, но не таблицу ---
+SET SESSION AUTHORIZATION su_reader;
+SELECT count(*) AS "строк в v_student_rating" FROM v_student_rating;
++--------------------------+
+| строк в v_student_rating |
++--------------------------+
+|                     5060 |
++--------------------------+
+(1 row)
+
+SAVEPOINT s;
+SELECT count(*) FROM students;
+psql:<stdin>:95: ERROR:  permission denied for table students
+ROLLBACK TO s;
+RESET SESSION AUTHORIZATION;
+--- 6.8 su_app (приложение) и su_admin не могут стереть следы в audit_logs ---
+SET SESSION AUTHORIZATION su_app;
+SAVEPOINT s;
+DELETE FROM audit_logs;
+psql:<stdin>:102: ERROR:  permission denied for table audit_logs
+ROLLBACK TO s;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION su_admin;
+SAVEPOINT s;
+UPDATE audit_logs SET db_user = 'nobody';
+psql:<stdin>:107: ERROR:  permission denied for table audit_logs
+ROLLBACK TO s;
+RESET SESSION AUTHORIZATION;
+--- 6.9 su_app не может менять структуру (DDL) ---
+SET SESSION AUTHORIZATION su_app;
+SAVEPOINT s;
+CREATE TABLE hack (id int);
+psql:<stdin>:114: ERROR:  permission denied for schema public
+LINE 1: CREATE TABLE hack (id int);
+                     ^
+ROLLBACK TO s;
+SAVEPOINT s;
+DROP TABLE students;
+psql:<stdin>:117: ERROR:  must be owner of table students
+ROLLBACK TO s;
+RESET SESSION AUTHORIZATION;
+--- 6.10 Правило бизнес-логики: su_app без роли admin не может удалить студента ---
+SET SESSION AUTHORIZATION su_app;
+SELECT set_config('app.user_id', '2', true) AS "app.user_id (преподаватель)";
++-----------------------------+
+| app.user_id (преподаватель) |
++-----------------------------+
+| 2                           |
++-----------------------------+
+(1 row)
+
+SAVEPOINT s;
+DELETE FROM students WHERE id = 1;
+psql:<stdin>:125: ERROR:  SU_FORBIDDEN: изменять справочники может только администратор
+CONTEXT:  PL/pgSQL function fn_require_admin() line 6 at RAISE
+SQL statement "SELECT fn_require_admin()"
+PL/pgSQL function admin_only_write() line 3 at PERFORM
+ROLLBACK TO s;
+RESET SESSION AUTHORIZATION;
+ROLLBACK;
+
+Транзакция откатена: данные не изменены.
