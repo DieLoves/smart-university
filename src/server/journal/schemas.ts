@@ -1,8 +1,6 @@
 import { z } from "zod";
 import { blankToUndefined, intInRange, requiredId } from "@/lib/form-fields";
-
-export const ATTENDANCE_STATUSES = ["present", "absent", "late", "excused"] as const;
-export type AttendanceStatus = (typeof ATTENDANCE_STATUSES)[number];
+import { ATTENDANCE_STATUSES } from "./constants";
 
 const attendance = z.enum(["none", ...ATTENDANCE_STATUSES], { error: "Выберите отметку посещаемости" });
 
@@ -33,6 +31,13 @@ const topic = z.preprocess(blankToUndefined, z.string().trim().max(200, "Тем�
 export const lessonTopicSchema = z.object({
   lessonId: requiredId("Не выбрано занятие"),
   topic,
+});
+
+/** Ячейка журнала, историю которой открыл преподаватель. */
+export const cellRefSchema = z.object({
+  courseId: requiredId("Не выбран курс"),
+  lessonId: requiredId("Не выбрано занятие"),
+  studentId: requiredId("Не выбран студент"),
 });
 
 export type SaveCellInput = z.output<typeof saveCellSchema>;

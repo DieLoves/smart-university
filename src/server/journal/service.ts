@@ -58,9 +58,13 @@ export async function saveCell(actor: Actor, input: SaveCellInput): Promise<void
   });
 }
 
-/** Тема занятия; права (преподаватель курса или админ, меняется только topic) проверяет trg_schedule_write_guard. */
+/**
+ * Тема занятия; права (преподаватель курса или админ, меняется только topic) проверяет
+ * trg_schedule_write_guard. Занятия нет (удалили, пока журнал был открыт) → понятная ошибка формы.
+ */
 export async function setLessonTopic(actor: Actor, input: LessonTopicInput): Promise<void> {
-  await withActor(actor, (tx) =>
-    tx.lesson.update({ where: { id: input.lessonId }, data: { topic: input.topic ?? null } }),
-  );
+  await withActor(actor, async (tx) => {
+    const { count } = await tx.lesson.updateMany({ where: { id: input.lessonId }, data: { topic: input.topic ?? null } });
+    if (count === 0) throw new FieldRuleError("lessonId", "Занятие не найдено");
+  });
 }

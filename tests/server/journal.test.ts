@@ -2,9 +2,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma, withActor, type Actor } from "@/server/db";
 import { parseDbError } from "@/server/db-errors";
 import { writeErrorState } from "@/server/forms";
-import { getCellHistory, getCourseRoster, getGradebook, listMyCourses } from "@/server/journal/queries";
+import { getCellHistory, getCourseRoster, getGradebook, getMyCourse, listMyCourses } from "@/server/journal/queries";
 import { saveCell, setLessonTopic } from "@/server/journal/service";
-import { saveCellAction, setLessonTopicAction } from "@/server/journal/actions";
+import { cellHistoryAction, saveCellAction, setLessonTopicAction } from "@/server/journal/actions";
 import { saveCellSchema } from "@/server/journal/schemas";
 import { ownerPool } from "../db/client";
 import { makeWorld, removeWorlds, type World } from "../db/factory";
@@ -302,5 +302,55 @@ describe("setLessonTopic", () => {
     fd.set("topic", "");
     expect(await setLessonTopicAction({ ok: false }, fd)).toMatchObject({ ok: true });
     expect((await prisma.lesson.findUniqueOrThrow({ where: { id: lessonA } })).topic).toBeNull();
+  });
+});
+
+describe("setLessonTopic on a missing lesson", () => {
+  it("a lesson that does not exist → «Занятие не найдено», not a raw Prisma error", async () => {
+    const missing = 2_000_000_000;
+    const err = await caught(() => setLessonTopic(teacher, { lessonId: missing, topic: "Тема" }));
+    expect(writeErrorState(err, {}, { operation: "save" })).toEqual({
+      ok: false,
+      fieldErrors: { lessonId: ["Занятие не найдено"] },
+    });
+
+    const fd = new FormData();
+    fd.set("lessonId", String(missing));
+    fd.set("topic", "Тема");
+    expect(await setLessonTopicAction({ ok: false }, fd)).toEqual({
+      ok: false,
+      fieldErrors: { lessonId: ["Занятие не найдено"] },
+    });
+  });
+});
+
+describe("course header and cell history for the UI", () => {
+  it("getMyCourse gives the course of its teacher only", async () => {
+    expect(await getMyCourse(teacher.userId, w.course.id)).toMatchObject({ courseId: w.course.id, groupName: expect.stringContaining("G-") });
+    expect(await getMyCourse(otherTeacher.userId, w.course.id)).toBeNull();
+    expect(await getMyCourse(teacher.userId, 2_000_000_000)).toBeNull();
+  });
+
+  it("cellHistoryAction returns the session teacher's cell history with display dates", async () => {
+    const lesson = await addLesson(w.course.id, w.classroom.id, pastDay());
+    const ref = { courseId: w.course.id, lessonId: lesson, studentId: w.students[1].id };
+    await saveCell(teacher, cell(1, { lessonId: lesson, attendance: "present", grade: 5 }));
+
+    session.userId = w.teacher.userId;
+    const mine = await cellHistoryAction(ref);
+    expect(mine).toMatchObject({
+      ok: true,
+      entries: [
+        { text: "Оценка выставлена: 5", actor: "teacher" },
+        { text: "Посещаемость отмечена: +", actor: "teacher" },
+      ],
+    });
+    expect(mine.ok && typeof mine.entries[0].at).toBe("string");
+
+    // the teacher comes from the session: another teacher gets nothing for the same cell
+    session.userId = w.otherTeacher.userId;
+    expect(await cellHistoryAction(ref)).toEqual({ ok: false, message: "Ячейка не найдена" });
+    session.userId = w.teacher.userId;
+    expect(await cellHistoryAction({ ...ref, lessonId: -1 })).toEqual({ ok: false, message: "Ячейка не найдена" });
   });
 });

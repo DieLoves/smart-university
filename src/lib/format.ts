@@ -19,11 +19,18 @@ const dateTimeFormat = new Intl.DateTimeFormat("ru-RU", {
   minute: "2-digit",
 });
 
+const dayMonthFormat = new Intl.DateTimeFormat("ru-RU", { timeZone: APP_TIMEZONE, day: "numeric", month: "long" });
+const shortDateFormat = new Intl.DateTimeFormat("ru-RU", { timeZone: APP_TIMEZONE, day: "2-digit", month: "2-digit" });
+
 const gpaFormat = new Intl.NumberFormat("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const countFormat = new Intl.NumberFormat("ru-RU");
 
 export const formatTime = (date: Date) => timeFormat.format(date);
 export const formatDateTime = (date: Date) => dateTimeFormat.format(date);
+/** «3 декабря». */
+export const formatDayMonth = (date: Date) => dayMonthFormat.format(date);
+/** «03.12» — заголовок колонки журнала. */
+export const formatShortDate = (date: Date) => shortDateFormat.format(date);
 export const formatGpa = (gpa: number) => gpaFormat.format(gpa);
 export const formatCount = (n: number) => countFormat.format(n);
 

@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { BookOpen, CalendarClock, Clock, UsersRound } from "lucide-react";
 import { requireRole } from "@/server/auth/session";
 import { getTeacherDashboard } from "@/server/dashboards";
@@ -83,21 +84,34 @@ async function TeacherOverview() {
         </section>
 
         <section aria-labelledby="courses-heading" className="flex flex-col gap-3">
-          <h2 id="courses-heading" className="text-lg font-semibold">
-            Мои курсы
-          </h2>
+          <div className="flex items-baseline justify-between gap-4">
+            <h2 id="courses-heading" className="text-lg font-semibold">
+              Мои курсы
+            </h2>
+            {data.courses.length > 0 ? (
+              <Link href="/teacher/courses" className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+                Все курсы и студенты
+              </Link>
+            ) : null}
+          </div>
           {data.courses.length === 0 ? (
             <EmptyState title="Курсов пока нет" description="Курсы появятся, когда администратор назначит вам дисциплины." />
           ) : (
             <Card className="gap-0 py-0">
               <ul className="divide-y">
                 {data.courses.map((course) => (
-                  <li key={course.id} className="flex items-center justify-between gap-4 px-5 py-3">
-                    <div className="min-w-0">
-                      <p className="truncate font-medium">{course.subject}</p>
-                      <p className="text-sm text-muted-foreground">Группа {course.group}</p>
-                    </div>
-                    <p className="shrink-0 text-sm text-muted-foreground tabular-nums">{course.hours}&nbsp;ч</p>
+                  <li key={course.id}>
+                    <Link
+                      href={`/teacher/gradebook?course=${course.id}`}
+                      aria-label={`Журнал: ${course.subject}, группа ${course.group}`}
+                      className="flex items-center justify-between gap-4 px-5 py-3 outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-medium">{course.subject}</p>
+                        <p className="text-sm text-muted-foreground">Группа {course.group}</p>
+                      </div>
+                      <p className="shrink-0 text-sm text-muted-foreground tabular-nums">{course.hours}&nbsp;ч</p>
+                    </Link>
                   </li>
                 ))}
               </ul>

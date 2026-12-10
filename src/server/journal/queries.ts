@@ -4,15 +4,7 @@ import { periodLabel } from "@/lib/periods";
 import { byRu } from "@/lib/sort";
 import { addDays } from "@/lib/week";
 import { localDateOf, zonedTimeToUtc } from "@/lib/zoned-time";
-import type { AttendanceStatus } from "./schemas";
-
-/** Подписи посещаемости в журнале и истории. */
-export const ATTENDANCE_LABELS: Record<AttendanceStatus, string> = {
-  present: "+",
-  absent: "н",
-  late: "оп",
-  excused: "у",
-};
+import { ATTENDANCE_LABELS, type AttendanceStatus } from "./constants";
 
 const fullName = (s: { lastName: string; firstName: string; middleName: string | null }) =>
   [s.lastName, s.firstName, s.middleName].filter(Boolean).join(" ");
@@ -135,8 +127,25 @@ export async function getCourseRoster(teacherUserId: number, courseId: number): 
 
 export type GradebookCell = { attendance: AttendanceStatus | null; grade: number | null; comment: string | null };
 
+export type CourseHeader = { courseId: number; subject: string; groupName: string; periodLabel: string };
+
+/** Дисциплина, группа и семестр курса для заголовков страниц; чужой или несуществующий курс → null. */
+export async function getMyCourse(teacherUserId: number, courseId: number): Promise<CourseHeader | null> {
+  const course = await prisma.teacherSubject.findFirst({
+    where: { id: courseId, teacher: { userId: teacherUserId } },
+    select: { subject: { select: { name: true } }, group: { select: { name: true } }, period: true },
+  });
+  if (!course) return null;
+  return {
+    courseId,
+    subject: course.subject.name,
+    groupName: course.group.name,
+    periodLabel: periodLabel(course.period.yearStart, course.period.term),
+  };
+}
+
 export type Gradebook = {
-  course: { courseId: number; subject: string; groupName: string; periodLabel: string };
+  course: CourseHeader;
   /** Прошедшие и сегодняшние занятия по возрастанию времени. */
   lessons: { lessonId: number; startsAt: Date; topic: string | null }[];
   students: {
@@ -155,10 +164,7 @@ export type Gradebook = {
  * то с отметки посещаемости (см. правило в service.ts).
  */
 export async function getGradebook(teacherUserId: number, courseId: number): Promise<Gradebook | null> {
-  const course = await prisma.teacherSubject.findFirst({
-    where: { id: courseId, teacher: { userId: teacherUserId } },
-    select: { subject: { select: { name: true } }, group: { select: { name: true } }, period: true },
-  });
+  const course = await getMyCourse(teacherUserId, courseId);
   if (!course) return null;
 
   const endOfToday = zonedTimeToUtc(addDays(localDateOf(new Date()), 1), "00:00");
@@ -191,12 +197,7 @@ export async function getGradebook(teacherUserId: number, courseId: number): Pro
   }
 
   return {
-    course: {
-      courseId,
-      subject: course.subject.name,
-      groupName: course.group.name,
-      periodLabel: periodLabel(course.period.yearStart, course.period.term),
-    },
+    course,
     lessons: lessons.map((l) => ({ lessonId: l.id, startsAt: l.startsAt, topic: l.topic })),
     students: (roster ?? []).map((s) => ({
       studentId: s.studentId,

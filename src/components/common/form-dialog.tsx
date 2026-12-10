@@ -72,7 +72,11 @@ export function FormDialog({ trigger, title, description, action, submitLabel = 
 
 const initialState: FormState = {};
 
-function DialogForm({
+/**
+ * Сама форма диалога (ошибки, поля, «Отмена» / «Сохранить»). Отдельно — для диалогов, где форма лишь
+ * часть содержимого: например, вкладка «Отметка» в диалоге ячейки журнала рядом с вкладкой «История».
+ */
+export function DialogForm({
   action,
   submitLabel,
   onDone,
