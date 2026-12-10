@@ -76,8 +76,10 @@ describe("getMyWeek", () => {
   it("archived student sees no lessons, with a reason", async () => {
     const c = await ownerPool.connect();
     try {
-      await c.query("SET session_replication_role = replica");
+      await c.query("BEGIN");
+      await c.query("SET LOCAL session_replication_role = replica");
       await c.query("UPDATE students SET archived_at = now() WHERE id = $1", [w.students[2].id]);
+      await c.query("COMMIT");
     } finally {
       c.release();
     }
