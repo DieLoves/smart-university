@@ -315,6 +315,23 @@ describe("publish", () => {
     expect(writeErrorState(e).message).toMatch(/нельзя опубликовать/);
   });
 
+  it("publish time comes from the DB clock, not the app server's", async () => {
+    const exam = await newExam();
+    await newQuestion(exam);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2001-01-01T00:00:00Z")); // часы сервера приложения ушли далеко назад
+      await publishExam(teacher, exam);
+    } finally {
+      vi.useRealTimers();
+    }
+    const { rows } = await ownerPool.query<{ fresh: boolean }>(
+      "SELECT published_at BETWEEN now() - interval '5 minutes' AND now() AS fresh FROM exams WHERE id = $1",
+      [exam],
+    );
+    expect(rows[0].fresh).toBe(true);
+  });
+
   it("publish and unpublish; unpublish is refused once attempts exist", async () => {
     const exam = await newExam();
     await newQuestion(exam);

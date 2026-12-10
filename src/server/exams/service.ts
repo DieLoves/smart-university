@@ -110,13 +110,16 @@ export async function deleteExam(actor: Actor, examId: number): Promise<void> {
   });
 }
 
-/** Публикует тест; годность ключа (вопросы, верные ответы) проверяет БД. Уже опубликованный не трогаем. */
+/**
+ * Публикует тест; годность ключа (вопросы, верные ответы) проверяет БД. Уже опубликованный не трогаем.
+ * Время публикации — часы БД (now()), с ними сравнивают видимость теста и sp_start_exam.
+ */
 export async function publishExam(actor: Actor, examId: number): Promise<void> {
   await withActor(actor, async (tx) => {
     await lockExam(tx, examId);
     const exam = await tx.exam.findUniqueOrThrow({ where: { id: examId }, select: { publishedAt: true } });
     if (exam.publishedAt) return;
-    await tx.exam.update({ where: { id: examId }, data: { publishedAt: new Date() } });
+    await tx.$executeRaw`UPDATE exams SET published_at = now() WHERE id = ${examId}::int`;
   });
 }
 
