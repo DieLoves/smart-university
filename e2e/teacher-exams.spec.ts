@@ -76,6 +76,19 @@ test("teacher creates a test, adds a single-choice question, publishes it; an em
     await expect(page.getByText("Тест виден студентам группы.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Снять с публикации" })).toBeEnabled();
 
+    // A published test's questions are frozen (0015): read-only with a hint; unpublishing unlocks them.
+    const frozenHint = page.getByText("Тест опубликован — чтобы изменить вопросы, снимите его с публикации");
+    await expect(frozenHint).toBeVisible();
+    await expect(page.getByRole("button", { name: "Добавить вопрос" })).toHaveCount(0);
+    await expect(card.getByRole("button", { name: "Изменить" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Снять с публикации" }).click();
+    await expect(toast(page, "Публикация снята")).toBeVisible();
+    await expect(frozenHint).toBeHidden();
+    await expect(card.getByRole("button", { name: "Изменить" })).toBeVisible();
+    await page.getByRole("button", { name: "Опубликовать" }).click();
+    await expect(page.getByText("Тест виден студентам группы.")).toBeVisible();
+    await expect(frozenHint).toBeVisible();
+
     // The list shows it under its course with the same badge; the results tab opens with a summary.
     await page.goto("/teacher/exams");
     const row = page.getByRole("row").filter({ hasText: title }).locator("visible=true");

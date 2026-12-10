@@ -5,8 +5,8 @@ import { FieldRuleError } from "@/server/forms";
 import type { MoveDirection, SaveExamInput, SaveQuestionInput } from "./schemas";
 
 /*
- * Права и неизменяемость теста после первой попытки проверяет БД (триггер exam_author_check:
- * SU_NOT_COURSE_TEACHER, SU_FORBIDDEN). Сервис отвечает за порядок записей и атомарность.
+ * Права, неизменяемость теста после первой попытки и заморозку вопросов опубликованного теста проверяет БД
+ * (триггер exam_author_check: SU_NOT_COURSE_TEACHER, SU_FORBIDDEN). Сервис отвечает за порядок записей и атомарность.
  */
 
 /** Ключ advisory-блокировки теста: тот же, что берёт триггер (и sp_start_exam), поэтому авторство и старт попытки не гоняются. */

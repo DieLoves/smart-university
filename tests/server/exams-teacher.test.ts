@@ -250,6 +250,28 @@ describe("saveQuestion", () => {
     expect((await getExamForEdit(w.teacher.userId, exam))!.questions[0].answers.map((a) => a.isCorrect)).toEqual([true, false]);
   });
 
+  it("published test: questions are frozen until unpublished (0015)", async () => {
+    const exam = await newExam();
+    const [a, b] = [await newQuestion(exam, [true, false]), await newQuestion(exam, [true, false])];
+    await publishExam(teacher, exam);
+
+    const edit = () => saveQuestion(teacher, { examId: exam, questionId: a, text: "Правка", type: "single", points: 1, answers: answers(false, true) });
+    expect(await suCode(edit)).toBe("SU_FORBIDDEN");
+    expect(await suCode(() => newQuestion(exam))).toBe("SU_FORBIDDEN");
+    expect(await suCode(() => deleteQuestion(teacher, a))).toBe("SU_FORBIDDEN");
+    expect(await suCode(() => moveQuestion(teacher, b, "up"))).toBe("SU_FORBIDDEN");
+    expect(writeErrorState(await caught(edit)).message).toBe("тест опубликован — чтобы изменить вопросы, снимите его с публикации");
+    const keys = async () => (await getExamForEdit(w.teacher.userId, exam))!.questions.map((q) => [q.questionId, q.answers.map((x) => x.isCorrect)]);
+    expect(await keys()).toEqual([[a, [true, false]], [b, [true, false]]]);
+
+    await unpublishExam(teacher, exam);
+    await edit();
+    await deleteQuestion(teacher, b);
+    expect(await keys()).toEqual([[a, [false, true]]]);
+    await publishExam(teacher, exam);
+    expect((await getExamForEdit(w.teacher.userId, exam))!.status).toBe("published");
+  });
+
   it("another teacher cannot write questions of the exam", async () => {
     const exam = await newExam();
     expect(await suCode(() => saveQuestion(otherTeacher, { examId: exam, text: "x", type: "single", points: 1, answers: answers(true, false) }))).toBe("SU_NOT_COURSE_TEACHER");

@@ -79,11 +79,17 @@ async function BuilderContent({ params, searchParams }: { params: Params; search
 }
 
 function QuestionsPanel({ exam }: { exam: NonNullable<Awaited<ReturnType<typeof getExamForEdit>>> }) {
-  const readOnly = exam.hasAttempts;
+  // БД не даёт менять вопросы после первой попытки (0005) и пока тест опубликован (0015).
+  const lock = exam.hasAttempts
+    ? "По тесту уже есть попытки — вопросы менять нельзя"
+    : exam.status === "published"
+      ? "Тест опубликован — чтобы изменить вопросы, снимите его с публикации"
+      : null;
+  const readOnly = lock !== null;
   return (
     <div className="flex flex-col gap-4">
-      {readOnly ? (
-        <p className="rounded-lg border bg-muted/50 px-3 py-2 text-sm">По тесту уже есть попытки — вопросы менять нельзя</p>
+      {lock ? (
+        <p className="rounded-lg border bg-muted/50 px-3 py-2 text-sm">{lock}</p>
       ) : (
         <div>
           <QuestionDialog examId={exam.examId} />

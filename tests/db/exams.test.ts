@@ -710,6 +710,48 @@ describe("tests and exams engine", () => {
       );
     });
   });
+
+  test("questions and answers of a published test are frozen until it is unpublished (0015)", async () => {
+    await appTx(async (c, w) => {
+      const {
+        exam,
+        qs: [q],
+      } = await ready(c, w);
+      const frozen = /SU_FORBIDDEN: тест опубликован — чтобы изменить вопросы, снимите его с публикации/;
+      await rejects(c, () => addQuestion(c, w, exam), frozen);
+      await asActor(c, w.teacher.userId);
+      await rejects(c, () => c.query(`UPDATE answers SET is_correct = true WHERE id = $1`, [q.answers[1]]), frozen);
+      await rejects(c, () => c.query(`UPDATE questions SET points = 5 WHERE id = $1`, [q.id]), frozen);
+      await rejects(c, () => c.query(`DELETE FROM answers WHERE id = $1`, [q.answers[0]]), frozen);
+      await rejects(c, () => c.query(`DELETE FROM questions WHERE id = $1`, [q.id]), frozen);
+      // The administrator is held to the same rule.
+      await asActor(c, w.adminUserId);
+      await rejects(c, () => c.query(`DELETE FROM questions WHERE id = $1`, [q.id]), frozen);
+
+      // Unpublish → edit → publish again (the key is re-validated).
+      await asActor(c, w.teacher.userId);
+      await c.query(`UPDATE exams SET published_at = NULL WHERE id = $1`, [exam]);
+      await addQuestion(c, w, exam);
+      await asActor(c, w.teacher.userId);
+      await c.query(`UPDATE answers SET is_correct = true WHERE id = $1`, [q.answers[1]]);
+      await rejects(c, () => publish(c, w, exam), /SU_FORBIDDEN: нельзя опубликовать/);
+      await asActor(c, w.teacher.userId);
+      await c.query(`UPDATE answers SET is_correct = false WHERE id = $1`, [q.answers[0]]);
+      await publish(c, w, exam);
+      const { rows } = await c.query(`SELECT count(*)::int AS n FROM questions WHERE exam_id = $1`, [exam]);
+      expect(rows[0].n).toBe(2);
+    });
+  });
+
+  test("a published test without attempts is still deleted with its questions (cascade, 0015)", async () => {
+    await appTx(async (c, w) => {
+      const { exam } = await ready(c, w, {}, [{}, { type: "multiple", answers: [true, true, false] }]);
+      await asActor(c, w.teacher.userId);
+      await c.query(`DELETE FROM exams WHERE id = $1`, [exam]);
+      const { rows } = await c.query(`SELECT count(*)::int AS n FROM questions WHERE exam_id = $1`, [exam]);
+      expect(rows[0].n).toBe(0);
+    });
+  });
 });
 
 // ---------------------------------------------------------------- final review fix wave (C, X5)
