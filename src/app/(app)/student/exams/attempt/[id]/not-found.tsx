@@ -8,8 +8,8 @@ export default function AttemptNotFound() {
       title="Попытка не найдена"
       description="Такой попытки нет среди ваших: возможно, в адресе опечатка."
       action={
-        <Link href="/student/exams" className={buttonVariants({ variant: "outline" })}>
-          К экзаменам
+        <Link href="/student/courses" className={buttonVariants({ variant: "outline" })}>
+          К моим курсам
         </Link>
       }
     />

@@ -37,8 +37,8 @@ async function AttemptContent({ params }: { params: Params }) {
 
   return (
     <div className="flex flex-col gap-6">
-      <Link href="/student/exams" className="w-fit text-sm text-muted-foreground underline-offset-4 hover:underline">
-        ← Все экзамены
+      <Link href={`/student/courses/${attempt.courseId}`} className="w-fit text-sm text-muted-foreground underline-offset-4 hover:underline">
+        ← К курсу
       </Link>
       <PageHeader
         title={attempt.title}
@@ -95,11 +95,8 @@ function AttemptResult({ attempt }: { attempt: Attempt }) {
         <p className="text-sm text-muted-foreground">Итоговая оценка по курсу выставляется по лучшей попытке экзамена.</p>
       ) : null}
       <div className="flex flex-wrap gap-2">
-        <Link href="/student/attempts" className={buttonVariants()}>
-          История попыток
-        </Link>
-        <Link href="/student/exams" className={buttonVariants({ variant: "outline" })}>
-          К экзаменам
+        <Link href={`/student/courses/${attempt.courseId}`} className={buttonVariants()}>
+          К курсу
         </Link>
       </div>
     </Card>

@@ -11,7 +11,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatWindow, percent } from "@/lib/exam-format";
 import { PassedBadge } from "@/components/exams/attempt-badges";
-import { StartButton } from "./start-button";
+import { StartButton } from "@/components/exams/start-button";
 
 export const metadata: Metadata = { title: "Экзамены" };
 
