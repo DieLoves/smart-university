@@ -8,7 +8,7 @@ import type { FormState } from "@/server/forms";
 import { attemptIdSchema, saveAnswerSchema, startExamSchema } from "./schemas";
 import { finishAttempt, getAttemptClock, saveAnswer, startExam } from "./student";
 
-const LISTS = ["/student/exams", "/student/attempts", "/student"];
+const LISTS = ["/student/courses", "/student"];
 
 /** Адрес страницы попытки. */
 const attemptPath = (resultId: number | string) => `/student/exams/attempt/${resultId}`;

@@ -9,7 +9,6 @@ import {
   ClipboardCheck,
   DoorOpen,
   GraduationCap,
-  History,
   LayoutDashboard,
   Link2,
   Network,
@@ -56,9 +55,8 @@ export const navConfig: Record<RoleCode, NavItem[]> = {
   student: [
     { href: "/student", label: "Кабинет", icon: LayoutDashboard },
     { href: "/student/schedule", label: "Расписание", icon: CalendarDays },
+    { href: "/student/courses", label: "Мои курсы", icon: BookOpen },
     { href: "/student/grades", label: "Оценки и посещаемость", icon: Award },
-    { href: "/student/exams", label: "Экзамены", icon: ClipboardCheck },
-    { href: "/student/attempts", label: "История попыток", icon: History },
     { href: "/student/notifications", label: "Уведомления", icon: Bell },
   ],
 };

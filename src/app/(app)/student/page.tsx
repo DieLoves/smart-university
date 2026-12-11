@@ -112,7 +112,7 @@ async function StudentOverview() {
                       </p>
                     </div>
                     <Link
-                      href="/student/exams"
+                      href={`/student/courses/${exam.courseId}`}
                       className={buttonVariants({ variant: exam.canStart ? "default" : "outline", size: "sm" })}
                       aria-label={`Перейти к тесту «${exam.title}»`}
                     >

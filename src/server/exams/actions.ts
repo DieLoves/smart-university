@@ -6,7 +6,7 @@ import type { FormState } from "@/server/forms";
 import { examIdSchema, moveQuestionSchema, questionIdSchema, saveExamSchema, saveQuestionSchema } from "./schemas";
 import { deleteExam, deleteQuestion, moveQuestion, publishExam, saveExam, saveQuestion, unpublishExam } from "./service";
 
-const REVALIDATE = ["/teacher/exams", "/student/exams"];
+const REVALIDATE = ["/teacher/exams", "/student/courses"];
 
 export async function saveExamAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const created: { id?: number } = {};

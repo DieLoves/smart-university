@@ -4,7 +4,8 @@ import { login } from "./helpers";
 // Smoke «студент — сдать экзамен»: демо-студент проходит демо-тест «Входной тест» (без окна и без лимита
 // попыток, вопросы QUESTION_BANKS[0] из src/server/seed-data.ts). Ответы сохраняются на каждое изменение,
 // перезагрузка не теряет ни ответов, ни времени; «Завершить» с пустым вопросом спрашивает подтверждение;
-// результат: 4 балла из 5 = 80 % («Сдано», проходной 60 %); строка в «Истории попыток».
+// результат: 4 балла из 5 = 80 % («Сдано», проходной 60 %); попытка в списке «Мои попытки» на странице курса.
+// Тест лежит в курсе «Высшая математика» (группа 0, первый курс в prisma/seed.ts).
 
 /** Секунды по тексту таймера «19:52» / «1:02:05». */
 async function timerSeconds(page: Page): Promise<number> {
@@ -20,10 +21,19 @@ const question = (page: Page, text: string) => page.getByRole("listitem").filter
 test("student takes a demo test: answers survive a reload, the timer keeps running, finish shows the result and history", async ({ page }) => {
   await login(page, "student@smartuni.local");
   await expect(page).toHaveURL(/\/student$/);
-  await expect(page.getByRole("link", { name: "Экзамены", exact: true }).first()).toHaveAttribute("href", "/student/exams");
+  const myCourses = page.getByRole("link", { name: "Мои курсы", exact: true }).first();
+  await expect(myCourses).toHaveAttribute("href", "/student/courses");
+  await expect(page.getByRole("link", { name: "Экзамены", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "История попыток", exact: true })).toHaveCount(0);
 
-  await page.goto("/student/exams");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Экзамены");
+  await myCourses.click();
+  await expect(page).toHaveURL(/\/student\/courses$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Мои курсы");
+  await page.getByRole("link", { name: "Высшая математика" }).click();
+  await expect(page).toHaveURL(/\/student\/courses\/\d+$/);
+  const courseUrl = page.url();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Высшая математика");
+  await expect(page.getByRole("tab", { name: "Тестирование" })).toHaveAttribute("aria-selected", "true");
   const available = page.getByRole("table", { name: "Доступны сейчас" });
   const row = available.getByRole("row").filter({ hasText: "Входной тест" });
   await expect(row).toContainText("20 мин");
@@ -60,9 +70,9 @@ test("student takes a demo test: answers survive a reload, the timer keeps runni
   // Уход со страницы и «Назад»: Next показывает скрытую страницу попытки с прежними данными, а таймер
   // должен продолжать от настоящего дедлайна, а не от значения первой отрисовки.
   const beforeLeave = await timerSeconds(page);
-  await page.getByRole("link", { name: "← Все экзамены" }).click();
-  await expect(page).toHaveURL(/\/student\/exams$/);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Экзамены");
+  await page.getByRole("link", { name: "← К курсу" }).click();
+  await expect(page).toHaveURL(courseUrl);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Высшая математика");
   await page.waitForTimeout(2500);
   await page.goBack();
   await expect(page).toHaveURL(attemptUrl);
@@ -104,17 +114,26 @@ test("student takes a demo test: answers survive a reload, the timer keeps runni
   await expect(page.locator("[data-slot=badge]", { hasText: "Завершена" })).toBeVisible();
   await expect(page.getByRole("timer")).toHaveCount(0);
 
-  // История попыток: свежая попытка — первой строкой.
-  // Ссылка есть и в карточке результата, и в меню: обе ведут в историю.
-  await page.getByRole("link", { name: "История попыток" }).locator("visible=true").last().click();
-  await expect(page).toHaveURL(/\/student\/attempts$/);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("История попыток");
-  const first = page.getByRole("table", { name: "История попыток" }).getByRole("row").nth(1);
-  await expect(first).toContainText("Входной тест");
+  // «К курсу» → страница курса; под тестом «Мои попытки»: свежая попытка первой (первую сделал сид).
+  await page.getByRole("link", { name: "К курсу", exact: true }).click();
+  await expect(page).toHaveURL(courseUrl);
+  const attemptsRow = page.getByRole("row").filter({ has: page.getByText(/^Мои попытки/) }).first();
+  await attemptsRow.getByText(/^Мои попытки/).click();
+  const attempts = page.getByRole("list", { name: /^Попытки: Входной тест/ });
+  const first = attempts.getByRole("listitem").first();
+  await expect(first).toContainText("№2");
   await expect(first).toContainText("Завершена");
   await expect(first).toContainText("80");
   await expect(first).toContainText("Сдано");
-  await expect(first.getByRole("cell").nth(2)).toHaveText("2"); // № попытки: первую сделал сид
+  await expect(first.getByRole("link", { name: /^Посмотреть попытку 2/ })).toHaveAttribute("href", new URL(attemptUrl).pathname);
+
+  // Старые адреса «Экзамены» и «История попыток» ведут в «Мои курсы»; чужой курс — «не найден».
+  await page.goto("/student/exams");
+  await expect(page).toHaveURL(/\/student\/courses$/);
+  await page.goto("/student/attempts");
+  await expect(page).toHaveURL(/\/student\/courses$/);
+  await page.goto("/student/courses/999999");
+  await expect(page.getByText("Курс не найден")).toBeVisible();
 
   // Повторный заход на завершённую попытку — снова результат; чужая или несуществующая — «не найдена».
   await page.goto(attemptUrl);
