@@ -25,12 +25,26 @@ export type MyCourses = {
   periods: { id: number; label: string }[];
   periodId: number | null;
   courses: MyCourseCard[];
+  /**
+   * Попытки по курсам, на которые у студента больше нет активной записи (перевод в другую группу,
+   * смена статуса): страницы такого курса нет, а история попыток (ТЗ §4.6) должна остаться видна.
+   */
+  pastAttempts: MyAttempt[];
 };
 
 /** Карточки курсов семестра (по умолчанию — как в «Оценках»). Нет карточки студента или архив → null. */
 export async function listMyCourses(studentUserId: number, periodId?: number): Promise<MyCourses | null> {
-  const [grades, exams] = await Promise.all([getMyGrades(studentUserId, periodId), listMyExams(studentUserId)]);
-  if (!grades || !exams) return null;
+  const [grades, exams, attempts, active] = await Promise.all([
+    getMyGrades(studentUserId, periodId),
+    listMyExams(studentUserId),
+    listMyAttempts(studentUserId),
+    prisma.$queryRaw<{ course_id: number }[]>`
+      SELECT e.course_id
+        FROM enrollments e JOIN students s ON s.id = e.student_id
+       WHERE s.user_id = ${studentUserId} AND e.status = 'active'`,
+  ]);
+  if (!grades || !exams || !attempts) return null;
+  const activeCourses = new Set(active.map((r) => r.course_id));
 
   const courses = grades.courses.map((c): MyCourseCard => {
     const nextExam = exams.upcoming
@@ -43,7 +57,8 @@ export async function listMyCourses(studentUserId: number, periodId?: number): P
       nextExamAt: nextExam === undefined ? null : new Date(nextExam),
     };
   });
-  return { periods: grades.periods, periodId: grades.periodId, courses };
+  const pastAttempts = attempts.filter((a) => !activeCourses.has(a.courseId));
+  return { periods: grades.periods, periodId: grades.periodId, courses, pastAttempts };
 }
 
 // ---------------------------------------------------------------- страница курса

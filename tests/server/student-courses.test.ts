@@ -127,6 +127,28 @@ describe("listMyCourses", () => {
   });
 });
 
+describe("listMyCourses: attempts of former courses", () => {
+  it("after a transfer (enrollment dropped) the attempt stays visible in pastAttempts", async () => {
+    const second: Actor = { userId: w.students[1].userId, role: "student" };
+    const id = await startExam(second, openTestId);
+    const c = await ownerPool.connect();
+    try {
+      await c.query("BEGIN");
+      await c.query("SET LOCAL session_replication_role = replica");
+      await c.query("UPDATE enrollments SET status = 'dropped' WHERE student_id = $1 AND course_id = $2", [w.students[1].id, w.course.id]);
+      await c.query("COMMIT");
+    } finally {
+      c.release();
+    }
+    const my = (await listMyCourses(second.userId))!;
+    expect(my.courses.map((x) => x.courseId)).not.toContain(w.course.id);
+    expect(my.pastAttempts.map((a) => a.resultId)).toEqual([id]);
+    expect(my.pastAttempts[0]).toMatchObject({ courseId: w.course.id, examId: openTestId });
+    // У студента с активной записью попытки остаются на странице курса, а не здесь.
+    expect((await listMyCourses(w.students[0].userId))!.pastAttempts).toEqual([]);
+  });
+});
+
 describe("getStudentCourse", () => {
   it("own course: header data", async () => {
     const course = await getStudentCourse(w.students[0].userId, w.course.id);

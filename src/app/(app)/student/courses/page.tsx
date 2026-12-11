@@ -2,10 +2,14 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireRole } from "@/server/auth/session";
+import type { MyAttempt } from "@/server/exams/student";
 import { listMyCourses, type MyCourseCard } from "@/server/student-courses";
-import { formatDayMonth, formatGpa, plural } from "@/lib/format";
+import { formatDateTime, formatDayMonth, formatGpa, plural } from "@/lib/format";
+import { percent } from "@/lib/exam-format";
 import { spInt, type SP } from "@/lib/search-params";
+import { DataTable } from "@/components/common/data-table";
 import { EmptyState } from "@/components/common/empty-state";
+import { AttemptStatusBadge, PassedBadge } from "@/components/exams/attempt-badges";
 import { FilterBar } from "@/components/common/filter-bar";
 import { PageHeader } from "@/components/common/page-header";
 import { DebtBadge, GradePill } from "@/components/journal/marks";
@@ -38,7 +42,12 @@ async function CoursesContent({ searchParams }: { searchParams: Promise<SP> }) {
     );
   }
   if (my.periodId === null) {
-    return <EmptyState title="Курсов пока нет" description="Когда вас запишут на дисциплины, они появятся здесь." />;
+    return (
+      <>
+        <EmptyState title="Курсов пока нет" description="Когда вас запишут на дисциплины, они появятся здесь." />
+        <PastAttempts attempts={my.pastAttempts} />
+      </>
+    );
   }
 
   return (
@@ -64,7 +73,54 @@ async function CoursesContent({ searchParams }: { searchParams: Promise<SP> }) {
           ))}
         </ul>
       )}
+      <PastAttempts attempts={my.pastAttempts} />
     </>
+  );
+}
+
+const PAST_COLUMNS = [
+  { key: "exam", header: "Тест" },
+  { key: "subject", header: "Дисциплина", className: "hidden md:table-cell" },
+  { key: "no", header: "№", className: "text-right tabular-nums" },
+  { key: "started", header: "Начало", className: "tabular-nums" },
+  { key: "status", header: "Статус" },
+  { key: "score", header: "Результат, %", className: "text-right tabular-nums" },
+  { key: "passed", header: "Итог" },
+];
+
+/** История попыток по курсам без активной записи (после перевода): у таких курсов нет своей страницы. */
+function PastAttempts({ attempts }: { attempts: MyAttempt[] }) {
+  if (attempts.length === 0) return null;
+  return (
+    <section aria-labelledby="past-attempts" className="flex flex-col gap-3">
+      <div>
+        <h2 id="past-attempts" className="text-lg font-semibold">
+          Попытки по прежним курсам
+        </h2>
+        <p className="text-sm text-muted-foreground">Курсы, на которые вы больше не записаны: например, после перевода в другую группу.</p>
+      </div>
+      <DataTable
+        label="Попытки по прежним курсам"
+        columns={PAST_COLUMNS}
+        rows={attempts.map((a) => ({
+          id: a.resultId,
+          cells: {
+            exam: (
+              <Link href={`/student/exams/attempt/${a.resultId}`} className="font-medium underline-offset-4 hover:underline">
+                {a.title}
+              </Link>
+            ),
+            subject: a.subject,
+            no: a.attemptNo,
+            started: formatDateTime(a.startedAt),
+            status: <AttemptStatusBadge status={a.status} />,
+            score: a.scorePercent === null ? "—" : percent(a.scorePercent),
+            passed: <PassedBadge passed={a.passed} />,
+          },
+        }))}
+        empty={null}
+      />
+    </section>
   );
 }
 
