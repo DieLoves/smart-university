@@ -156,6 +156,7 @@ export type AttemptQuestion = {
 export type Attempt = {
   resultId: number;
   examId: number;
+  courseId: number;
   title: string;
   kind: ExamKind;
   subject: string;
@@ -216,6 +217,7 @@ export async function getAttempt(studentUserId: number, resultId: number): Promi
       exam: {
         select: {
           id: true,
+          courseId: true,
           title: true,
           kind: true,
           passPercent: true,
@@ -242,6 +244,7 @@ export async function getAttempt(studentUserId: number, resultId: number): Promi
   return {
     resultId: r.id,
     examId: r.exam.id,
+    courseId: r.exam.courseId,
     title: r.exam.title,
     kind: r.exam.kind as ExamKind,
     subject: r.exam.course.subject.name,
@@ -300,6 +303,7 @@ export async function finishAttempt(actor: Actor, resultId: number): Promise<num
 export type MyAttempt = {
   resultId: number;
   examId: number;
+  courseId: number;
   title: string;
   kind: ExamKind;
   subject: string;
@@ -321,6 +325,7 @@ export async function listMyAttempts(studentUserId: number): Promise<MyAttempt[]
     {
       result_id: number;
       exam_id: number;
+      course_id: number;
       title: string;
       kind: ExamKind;
       subject: string;
@@ -332,7 +337,7 @@ export async function listMyAttempts(studentUserId: number): Promise<MyAttempt[]
       passed: boolean | null;
     }[]
   >`
-    SELECT r.id AS result_id, x.id AS exam_id, x.title, x.kind, sj.name AS subject, r.attempt_no,
+    SELECT r.id AS result_id, x.id AS exam_id, x.course_id, x.title, x.kind, sj.name AS subject, r.attempt_no,
            r.started_at, r.finished_at, r.status, r.score_percent::float8 AS score_percent, r.passed
       FROM exam_results r
       JOIN exams x ON x.id = r.exam_id
@@ -344,6 +349,7 @@ export async function listMyAttempts(studentUserId: number): Promise<MyAttempt[]
   return rows.map((r) => ({
     resultId: r.result_id,
     examId: r.exam_id,
+    courseId: r.course_id,
     title: r.title,
     kind: r.kind,
     subject: r.subject,

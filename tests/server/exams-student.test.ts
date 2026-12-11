@@ -172,6 +172,7 @@ describe("getAttempt", () => {
       for (const a of q.answers) expect(Object.keys(a).sort()).toEqual(["answerId", "text"]);
     }
     expect(JSON.stringify(attempt)).not.toMatch(/correct/i);
+    expect(attempt!.courseId).toBe(w.course.id);
   });
 
   it("foreign attempt → null", async () => {
@@ -304,6 +305,7 @@ describe("lists", () => {
     expect(mine[0]).toMatchObject({ attemptNo: 2, status: "in_progress", title: "История", kind: "test", scorePercent: null, passed: null, finishedAt: null });
     expect(mine[1]).toMatchObject({ attemptNo: 1, status: "finished", scorePercent: 0, passed: false });
     expect(mine[1].finishedAt).toBeInstanceOf(Date);
+    expect(mine[0].courseId).toBe(w.course.id);
     // Всё по убыванию начала: самые свежие попытки сверху.
     const starts = rows!.map((r) => r.startedAt.getTime());
     expect(starts).toEqual([...starts].sort((a, b) => b - a));
