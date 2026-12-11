@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { requireRole } from "@/server/auth/session";
 import { getMyGrades, type CourseGrades, type GradeKind } from "@/server/student-grades";
 import { formatGpa, formatShortDate } from "@/lib/format";
@@ -8,7 +9,7 @@ import { EmptyState } from "@/components/common/empty-state";
 import { FilterBar } from "@/components/common/filter-bar";
 import { PageHeader } from "@/components/common/page-header";
 import { AttendanceMark, DebtBadge, GradePill } from "@/components/journal/marks";
-import { Card } from "@/components/ui/card";
+import { DataTable } from "@/components/common/data-table";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export const metadata: Metadata = { title: "Оценки и посещаемость" };
@@ -18,7 +19,7 @@ const KIND_LABEL: Record<GradeKind, string> = { current: "Текущая", contr
 export default function StudentGradesPage({ searchParams }: { searchParams: Promise<SP> }) {
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="Оценки и посещаемость" description="Оценки, пропуски и долги по дисциплинам семестра." />
+      <PageHeader title="Оценки и посещаемость" description="Сводка по дисциплинам семестра. Подробности — по клику на дисциплину." />
       <Suspense fallback={<GradesSkeleton />}>
         <GradesContent searchParams={searchParams} />
       </Suspense>
@@ -54,79 +55,79 @@ async function GradesContent({ searchParams }: { searchParams: Promise<SP> }) {
           },
         ]}
       />
-      {my.courses.length === 0 ? (
-        <EmptyState title="В этом семестре курсов нет" description="Выберите другой семестр." />
-      ) : (
-        <div className="flex flex-col gap-4">
-          {my.courses.map((course) => (
-            <CourseCard key={course.courseId} course={course} />
-          ))}
-        </div>
-      )}
+      <DataTable
+        label="Оценки и посещаемость"
+        columns={COLUMNS}
+        rows={my.courses.map((course) => ({ id: course.courseId, cells: courseCells(course) }))}
+        empty={<EmptyState title="В этом семестре курсов нет" description="Выберите другой семестр." />}
+      />
     </>
   );
 }
 
-function CourseCard({ course }: { course: CourseGrades }) {
-  const { absences } = course;
-  return (
-    <Card className="gap-4 px-5 py-5" role="group" aria-label={course.subject}>
-      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
-        <div>
-          <h2 className="flex items-center gap-2 text-lg font-semibold">
+/** Сколько последних оценок видно в строке; остальные — «+N», подробности на странице курса. */
+const RECENT = 5;
+
+const COLUMNS = [
+  { key: "subject", header: "Дисциплина" },
+  { key: "grades", header: "Оценки" },
+  { key: "avg", header: "Средний", className: "text-right tabular-nums" },
+  { key: "attendance", header: "Посещ.", className: "text-right tabular-nums" },
+  { key: "absences", header: "Пропуски", className: "hidden md:table-cell" },
+  { key: "final", header: "Итоговая", className: "text-center" },
+];
+
+function courseCells(course: CourseGrades) {
+  // grades — новые сверху; в строке последние RECENT слева направо по времени.
+  const recent = course.grades.slice(0, RECENT).reverse();
+  const older = course.grades.length - recent.length;
+  return {
+    subject: (
+      <span className="flex flex-col">
+        <span className="flex items-center gap-2">
+          <Link
+            href={`/student/courses/${course.courseId}?tab=grades`}
+            className="font-medium underline-offset-4 hover:underline"
+          >
             {course.subject}
-            {course.debts.length > 0 ? <DebtBadge /> : null}
-          </h2>
-          <p className="text-sm text-muted-foreground">{course.teacher}</p>
-        </div>
-        <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
-          <Fact label="Средний" value={course.avg === null ? "—" : formatGpa(course.avg)} />
-          <Fact
-            label="Посещаемость"
-            value={course.attendancePercent === null ? "—" : `${Math.round(course.attendancePercent)} %`}
-          />
-          <Fact label="Итоговая" value={course.final === null ? "—" : <GradePill value={course.final} />} />
-        </dl>
-      </div>
-
-      <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
-        Пропуски:
-        <span>
-          <AttendanceMark status="absent" /> {absences.absent}
+          </Link>
+          {course.debts.length > 0 ? <DebtBadge /> : null}
         </span>
-        <span>
-          <AttendanceMark status="late" /> {absences.late}
-        </span>
-        <span>
-          <AttendanceMark status="excused" /> {absences.excused}
-        </span>
-      </p>
-
-      {course.grades.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Оценок по этой дисциплине пока нет.</p>
+        <span className="text-sm text-muted-foreground">{course.teacher}</span>
+      </span>
+    ),
+    grades:
+      recent.length === 0 ? (
+        <span className="text-sm text-muted-foreground">Оценок пока нет</span>
       ) : (
-        <ul aria-label={`Оценки: ${course.subject}`} className="divide-y rounded-lg border">
-          {course.grades.map((g) => (
-            <li key={g.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-sm">
-              <span className="w-12 tabular-nums text-muted-foreground">{formatShortDate(g.date)}</span>
-              <span className="w-28">{KIND_LABEL[g.kind]}</span>
-              <GradePill value={g.value} />
-              {g.comment ? <span className="text-muted-foreground">{g.comment}</span> : null}
-            </li>
-          ))}
-        </ul>
-      )}
-    </Card>
-  );
-}
-
-function Fact({ label, value }: { label: string; value: React.ReactNode }) {
-  return (
-    <div className="flex items-center gap-1.5">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="font-medium tabular-nums">{value}</dd>
-    </div>
-  );
+        <span className="flex items-center gap-1.5">
+          {older > 0 ? <span className="text-sm text-muted-foreground tabular-nums">+{older}</span> : null}
+          <ul aria-label={`Последние оценки: ${course.subject}`} className="flex gap-1">
+            {recent.map((g) => (
+              <li key={g.id} title={`${formatShortDate(g.date)} · ${KIND_LABEL[g.kind]}`}>
+                <GradePill value={g.value} />
+              </li>
+            ))}
+          </ul>
+        </span>
+      ),
+    avg: course.avg === null ? "—" : formatGpa(course.avg),
+    attendance: course.attendancePercent === null ? "—" : `${Math.round(course.attendancePercent)}\u00a0%`,
+    absences: (
+      <span className="flex gap-3 text-sm tabular-nums">
+        <span>
+          <AttendanceMark status="absent" /> {course.absences.absent}
+        </span>
+        <span>
+          <AttendanceMark status="late" /> {course.absences.late}
+        </span>
+        <span>
+          <AttendanceMark status="excused" /> {course.absences.excused}
+        </span>
+      </span>
+    ),
+    final: course.final === null ? <span className="text-muted-foreground">—</span> : <GradePill value={course.final} />,
+  };
 }
 
 function GradesSkeleton() {
