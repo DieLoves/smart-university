@@ -249,7 +249,7 @@ describe("tests and exams engine", () => {
     });
   });
 
-  test("multiple-choice partial selection scores zero for that question", async () => {
+  test("multiple-choice partial selection earns its share of the points (0018)", async () => {
     await appTx(async (c, w) => {
       const {
         exam,
@@ -259,12 +259,13 @@ describe("tests and exams engine", () => {
       const id = await start(c, s.userId, exam);
       await choose(c, id, multi, [multi.correct[0]]);
       await choose(c, id, single, single.correct);
-      expect(await finish(c, s.userId, id)).toBe(33.33);
-      expect(await result(c, id)).toMatchObject({ status: "finished", score: 33.33, passed: false });
+      // 2 × 1/2 + 1 = 2 из 3
+      expect(await finish(c, s.userId, id)).toBe(66.67);
+      expect(await result(c, id)).toMatchObject({ status: "finished", score: 66.67, passed: true });
     });
   });
 
-  test("multiple-choice with an extra wrong answer scores zero, exact set scores full", async () => {
+  test("a wrong pick takes back a share, exact set scores full (0018)", async () => {
     await appTx(async (c, w) => {
       const multi: QuestionOpts = { type: "multiple", answers: [true, true, false] };
       const {
@@ -273,9 +274,53 @@ describe("tests and exams engine", () => {
       } = await ready(c, w, {}, [multi, multi]);
       const s = w.students[0];
       const id = await start(c, s.userId, exam);
-      await choose(c, id, q1, q1.answers);
+      await choose(c, id, q1, q1.answers); // (2 − 1) / 2 = 0.5
+      await choose(c, id, q2, q2.correct); // 1
+      expect(await finish(c, s.userId, id)).toBe(75);
+    });
+  });
+
+  test("wrong picks never take a question below zero (0018)", async () => {
+    await appTx(async (c, w) => {
+      const {
+        exam,
+        qs: [q1, q2],
+      } = await ready(c, w, {}, [{ type: "multiple", answers: [true, false, false] }, {}]);
+      const s = w.students[0];
+      const id = await start(c, s.userId, exam);
+      await choose(c, id, q1, q1.answers); // 1 − 2 < 0 → 0
       await choose(c, id, q2, q2.correct);
       expect(await finish(c, s.userId, id)).toBe(50);
+    });
+  });
+
+  test("v_attempt_question_scores shows each question's points, unanswered ones included (0018)", async () => {
+    await appTx(async (c, w) => {
+      const {
+        exam,
+        qs: [multi, single, skipped],
+      } = await ready(c, w, {}, [
+        { type: "multiple", points: 3, answers: [true, true, true, false] },
+        { points: 2 },
+        { points: 1 },
+      ]);
+      const s = w.students[0];
+      const id = await start(c, s.userId, exam);
+      await choose(c, id, multi, [multi.correct[0], multi.correct[1], multi.answers[3]]);
+      await choose(c, id, single, [single.answers[1]]);
+      const { rows } = await c.query(
+        `SELECT question_id, position, points, correct_total, chosen_correct, chosen_wrong, answered,
+                earned::float AS earned
+           FROM v_attempt_question_scores WHERE result_id = $1 ORDER BY position`,
+        [id],
+      );
+      expect(rows).toEqual([
+        { question_id: multi.id, position: 1, points: 3, correct_total: 3, chosen_correct: 2, chosen_wrong: 1, answered: true, earned: 1 },
+        { question_id: single.id, position: 2, points: 2, correct_total: 1, chosen_correct: 0, chosen_wrong: 1, answered: true, earned: 0 },
+        { question_id: skipped.id, position: 3, points: 1, correct_total: 1, chosen_correct: 0, chosen_wrong: 0, answered: false, earned: 0 },
+      ]);
+      // итог попытки — та же сумма: 1 из 6
+      expect(await finish(c, s.userId, id)).toBe(16.67);
     });
   });
 
