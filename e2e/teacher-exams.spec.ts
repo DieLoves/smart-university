@@ -2,8 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { login } from "./helpers";
 
 // Teacher tests & exams: create a test in a demo course, build a question with three answers, publish it.
-// An empty test must be refused by the database with its own text. Self-cleaning: the created test has no
-// attempts, so it is deleted at the end (also when the scenario fails half-way).
+// An empty test must be refused by the database with its own text. The published test is copied into another
+// group (0019): the copy is listed published. Self-cleaning: the test and its copies have no attempts, so they
+// are deleted at the end (also when the scenario fails half-way).
 
 const toast = (page: Page, text: string | RegExp) => page.locator("[data-sonner-toast]").filter({ hasText: text });
 
@@ -89,9 +90,21 @@ test("teacher creates a test, adds a single-choice question, publishes it; an em
     await expect(page.getByText("Тест виден студентам группы.")).toBeVisible();
     await expect(frozenHint).toBeVisible();
 
-    // The list shows it under its course with the same badge; the results tab opens with a summary.
+    // Copy into another group (0019): nothing chosen → a hint under the list; one course → one published copy.
+    await page.getByRole("button", { name: "Копировать в группы" }).click();
+    await dialog.getByRole("button", { name: "Копировать" }).click();
+    await expect(dialog.getByText("Выберите хотя бы одну группу")).toBeVisible();
+    await dialog.getByRole("checkbox").first().click();
+    await dialog.getByRole("button", { name: "Копировать" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(toast(page, "Создана 1 копия")).toBeVisible();
+
+    // The list shows the test and its copy, both published; the results tab opens with a summary.
     await page.goto("/teacher/exams");
-    const row = page.getByRole("row").filter({ hasText: title }).locator("visible=true");
+    const rows = page.getByRole("row").filter({ hasText: title }).locator("visible=true");
+    await expect(rows).toHaveCount(2);
+    for (const r of await rows.all()) await expect(r).toContainText("Опубликован");
+    const row = rows.first();
     await expect(row).toContainText("Опубликован");
     await expect(row).toContainText("Тест");
     await page.goto(`${examUrl}?tab=results`);
@@ -103,13 +116,19 @@ test("teacher creates a test, adds a single-choice question, publishes it; an em
     await expect(page.getByText("Тест не найден")).toBeVisible();
   } finally {
     if (examUrl) {
-      await page.goto(examUrl);
-      if ((await page.getByRole("button", { name: "Удалить тест" }).count()) > 0) {
+      // The test and every copy of it: open each by its link in the list and delete it.
+      for (let left = 3; left > 0; left--) {
+        await page.goto("/teacher/exams");
+        const link = page.getByRole("link", { name: title }).locator("visible=true").first();
+        if ((await link.count()) === 0) break;
+        await link.click();
+        await expect(page).toHaveURL(/\/teacher\/exams\/\d+$/);
+        if ((await page.getByRole("button", { name: "Удалить тест" }).count()) === 0) break;
         await page.getByRole("button", { name: "Удалить тест" }).click();
         await page.getByRole("alertdialog").getByRole("button", { name: "Удалить" }).click();
         await expect(page).toHaveURL(/\/teacher\/exams$/);
-        await expect(page.getByRole("link", { name: title })).toHaveCount(0);
       }
+      await expect(page.getByRole("link", { name: title }).locator("visible=true")).toHaveCount(0);
     }
   }
 });

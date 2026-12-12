@@ -146,7 +146,7 @@ export async function requestPasswordReset(rawEmail: string): Promise<void> {
   await prisma.passwordReset.create({
     data: { userId: user.id, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + RESET_TTL_MS) },
   });
-  // No mail server: the link goes to the server log (and the admin's reset-requests page).
+  // No mail server: the link goes to the server log only (the DB keeps just its hash).
   console.log(`[demo-mail] ${process.env.APP_URL ?? "http://localhost:3000"}/reset-password/${token}`);
 }
 
