@@ -57,3 +57,11 @@ export async function setStudentStatus(actor: Actor, id: number, status: Student
     await tx.student.update({ where: { id }, data: { status } });
   });
 }
+
+/**
+ * Удаление навсегда (0020): карточка, записи на курсы, посещаемость, оценки с историей, попытки тестов
+ * и учётная запись студента — одной процедурой sp_delete_student. Только администратор (решает БД).
+ */
+export async function deleteStudent(actor: Actor, id: number): Promise<void> {
+  await withActor(actor, (tx) => tx.$executeRaw`CALL sp_delete_student(${id})`);
+}

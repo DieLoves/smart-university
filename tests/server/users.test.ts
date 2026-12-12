@@ -6,17 +6,19 @@ import { registerUser } from "@/server/auth/service";
 import { changePasswordAction } from "@/server/auth/actions";
 import { FieldRuleError } from "@/server/forms";
 import { listUsers } from "@/server/users/queries";
-import { activateUser, setStatus } from "@/server/users/service";
+import { activateUser, deleteUser, setStatus } from "@/server/users/service";
+import { deleteUserAction } from "@/server/users/actions";
 import { appPool, ownerPool } from "../db/client";
 import { FACTORY_ADMIN_EMAIL, makeWorld, removeWorlds, type World } from "../db/factory";
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-const current = vi.hoisted(() => ({ user: { id: 0, role: "student" as const }, token: "" }));
+const current = vi.hoisted(() => ({ user: { id: 0, role: "student" as const }, token: "", adminId: 0 }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: current.token }) }) }));
 vi.mock("@/server/auth/session", () => ({
   SESSION_COOKIE: "su_session",
   requireUser: async () => current.user,
+  requireRole: async () => ({ id: current.adminId }),
   dashboardPath: (role: string) => `/${role}`,
   endSession: async () => {},
   getRequestMeta: async () => ({ ip: null, userAgent: null }),
@@ -33,6 +35,7 @@ let seq = 0;
 beforeAll(async () => {
   const u = await prisma.user.findUniqueOrThrow({ where: { email: FACTORY_ADMIN_EMAIL } });
   admin = { userId: u.id, role: "admin" };
+  current.adminId = u.id;
   const c = await ownerPool.connect();
   try {
     await c.query("BEGIN");
@@ -223,6 +226,68 @@ describe("setStatus", () => {
     } finally {
       await c.query("ROLLBACK");
       c.release();
+    }
+  });
+});
+
+describe("deleteUser (0020)", () => {
+  const form = (fields: Record<string, string>) => {
+    const fd = new FormData();
+    for (const [k, v] of Object.entries(fields)) fd.set(k, v);
+    return fd;
+  };
+
+  it("removes a pending registration", async () => {
+    const u = await mkPending("student", `SU-D-${tag}-1`);
+    expect(await deleteUserAction({}, form({ userId: String(u.id) }))).toEqual({ ok: true, message: "Пользователь удалён" });
+    expect(await prisma.user.findUnique({ where: { id: u.id } })).toBeNull();
+  });
+
+  it("removes an account; the linked student card stays without it", async () => {
+    const cardId = await mkCard(`SU-D-${tag}-2`);
+    const u = await mkPending("student", `SU-D-${tag}-2`);
+    await activateUser(admin, { userId: u.id, cardNo: `SU-D-${tag}-2` });
+    await deleteUser(admin, u.id);
+    expect(await prisma.user.findUnique({ where: { id: u.id } })).toBeNull();
+    expect((await prisma.student.findUniqueOrThrow({ where: { id: cardId } })).userId).toBeNull();
+  });
+
+  it("shows the database text: oneself, an author of grades or tests", async () => {
+    expect(await deleteUserAction({}, form({ userId: String(admin.userId) }))).toEqual({
+      ok: false,
+      message: "нельзя удалить собственную учётную запись",
+    });
+    // The teacher authors a test (the author trigger wants him as the actor).
+    const author = await ownerPool.connect();
+    let examId = 0;
+    try {
+      await author.query("BEGIN");
+      await author.query("SELECT set_config('app.user_id', $1, true)", [String(w.teacher.userId)]);
+      const { rows } = await author.query<{ id: number }>(
+        `INSERT INTO exams (course_id, kind, title, duration_min, pass_percent, created_by)
+         VALUES ($1, 'test', $2, 10, 50, $3) RETURNING id`,
+        [w.course.id, `Автор ${tag}`, w.teacher.userId],
+      );
+      examId = rows[0].id;
+      await author.query("COMMIT");
+    } finally {
+      author.release();
+    }
+    try {
+      const res = await deleteUserAction({}, form({ userId: String(w.teacher.userId) }));
+      expect(res.ok).toBe(false);
+      expect(res.message).toMatch(/заблокируйте учётную запись вместо удаления/);
+      expect(await prisma.user.findUnique({ where: { id: w.teacher.userId } })).not.toBeNull();
+    } finally {
+      const c = await ownerPool.connect();
+      try {
+        await c.query("BEGIN");
+        await c.query("SET LOCAL session_replication_role = replica");
+        await c.query("DELETE FROM exams WHERE id = $1", [examId]);
+        await c.query("COMMIT");
+      } finally {
+        c.release();
+      }
     }
   });
 });

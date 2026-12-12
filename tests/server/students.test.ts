@@ -15,6 +15,9 @@ import {
 import { getStudentCard } from "@/server/students/queries";
 import { archiveStudent, restoreStudent, setStudentStatus, transferStudent } from "@/server/students/service";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { deleteStudentAction } from "@/server/students/actions";
+import { deleteStudent } from "@/server/students/service";
 import { PAGE_SIZE } from "@/lib/search-params";
 import { ownerPool } from "../db/client";
 import { FACTORY_ADMIN_EMAIL, makeWorld, removeWorlds, type World } from "../db/factory";
@@ -23,6 +26,7 @@ vi.mock("server-only", () => ({}));
 const session = vi.hoisted(() => ({ userId: 0 }));
 vi.mock("@/server/auth/session", () => ({ requireRole: async () => ({ id: session.userId }) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 
 const tag = Math.random().toString(36).slice(2, 8).toUpperCase();
 const low = tag.toLowerCase();
@@ -478,5 +482,31 @@ describe("student card", () => {
         await q("DELETE FROM grades WHERE course_id = $1 AND student_id = $2", [w.course.id, s]);
       });
     }
+  });
+});
+
+describe("delete a student (0020)", () => {
+  async function newStudent(n: number) {
+    await saveStudent(admin, input({ cardNo: `DEL-${tag}-${n}`, email: `del${n}.${low}@students.test`, lastName: `Удалов${tag}` }));
+    return (await prisma.student.findUniqueOrThrow({ where: { cardNo: `DEL-${tag}-${n}` } })).id;
+  }
+
+  it("the action removes the card with its enrollments and goes back to the list", async () => {
+    const id = await newStudent(1);
+    expect(await prisma.enrollment.count({ where: { studentId: id } })).toBe(1);
+    await deleteStudentAction({}, form({ id }));
+    expect(await prisma.student.findUnique({ where: { id } })).toBeNull();
+    expect(await prisma.enrollment.count({ where: { studentId: id } })).toBe(0);
+    expect(revalidatePath).toHaveBeenCalledWith("/admin/students");
+    expect(redirect).toHaveBeenCalledWith("/admin/students");
+  });
+
+  it("a teacher is refused by the database; an unknown id shows its text", async () => {
+    const id = await newStudent(2);
+    await expect(deleteStudent(teacher, id)).rejects.toThrow(/удалять студентов может только администратор/);
+    vi.mocked(redirect).mockClear();
+    expect(await deleteStudentAction({}, form({ id: 2147483000 }))).toEqual({ ok: false, message: "студент не найден" });
+    expect(redirect).not.toHaveBeenCalled();
+    await deleteStudent(admin, id);
   });
 });

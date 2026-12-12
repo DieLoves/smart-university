@@ -56,3 +56,12 @@ export async function setStatus(actor: Actor, { userId, status }: { userId: numb
   }
   await setUserStatus(actor, userId, status);
 }
+
+/**
+ * Удаление учётной записи (0020, sp_delete_user). Карточка студента или преподавателя остаётся — без
+ * учётной записи; студента целиком удаляют в его карточке. Себя, а также автора оценок и тестов
+ * удалить нельзя — это решает БД и отвечает текстом SU_FORBIDDEN.
+ */
+export async function deleteUser(actor: Actor, userId: number): Promise<void> {
+  await withActor(actor, (tx) => tx.$executeRaw`CALL sp_delete_user(${userId})`);
+}

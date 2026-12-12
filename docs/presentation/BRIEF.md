@@ -81,7 +81,7 @@
 | Таблиц | 30 (3НФ) | `docs/db/er-diagram.md`, `docs/db/normalization.md` |
 | Внешних ключей / CHECK | 44 / 33 | живая БД |
 | Представлений (VIEW) | 10 | `docs/db/sql-objects.md` §1 |
-| Функций и процедур | 20 (+ 26 триггерных функций) | `docs/db/sql-objects.md` §2–3 |
+| Функций и процедур | 21 (16 функций, 5 процедур; + 26 триггерных функций) | `docs/db/sql-objects.md` §2–3 |
 | Триггеров | 51 | `docs/db/sql-objects.md` §4 |
 | Индексов | 96, включая trigram GIN и частичные уникальные | `docs/db/sql-objects.md` §5 |
 | Миграций SQL | 19, SQL-слой написан вручную | `prisma/migrations/` |

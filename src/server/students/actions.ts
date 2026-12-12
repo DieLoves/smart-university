@@ -1,10 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { adminAction } from "@/server/admin-action";
 import type { FormState } from "@/server/forms";
 import { studentIdSchema, studentSchema, studentStatusSchema, transferSchema } from "./schemas";
-import { archiveStudent, restoreStudent, saveStudent, setStudentStatus, transferStudent } from "./service";
+import { archiveStudent, deleteStudent, restoreStudent, saveStudent, setStudentStatus, transferStudent } from "./service";
 
 // Для useActionState: (prev, formData) => FormState. Без id запись создаётся, с id — изменяется.
 
@@ -82,4 +83,18 @@ export async function setStudentStatusAction(_prev: FormState, formData: FormDat
     success: "Статус изменён",
     revalidate: [],
   });
+}
+
+/** Удаление навсегда: карточки больше нет, поэтому после успеха — назад к списку студентов. */
+export async function deleteStudentAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const state = await adminAction({
+    operation: "delete",
+    schema: studentIdSchema,
+    formData,
+    run: (actor, { id }) => deleteStudent(actor, id),
+    success: "Студент удалён",
+    revalidate: ["/admin/students"],
+  });
+  if (state.ok) redirect("/admin/students");
+  return state;
 }

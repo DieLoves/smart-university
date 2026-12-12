@@ -4,11 +4,15 @@
  * Кнопки действий карточки. Набор считается из isArchived, а не хранится в состоянии: после
  * действия сервер присылает новую карточку, и кнопки меняются сами. У архивного студента —
  * только «Восстановить». Перевод и статус — диалоги с формой, архив и восстановление —
- * подтверждения со скрытым id.
+ * подтверждения со скрытым id. «Удалить» — навсегда, со всей историей (sp_delete_student, 0020).
  */
 
-import { Archive, ArchiveRestore } from "lucide-react";
-import { archiveStudentAction, restoreStudentAction } from "@/server/students/actions";
+import { Archive, ArchiveRestore, Trash2 } from "lucide-react";
+import {
+  archiveStudentAction,
+  deleteStudentAction,
+  restoreStudentAction,
+} from "@/server/students/actions";
 import type { StudentStatus } from "@/server/students/constants";
 import { ConfirmAction } from "@/components/common/confirm-action";
 import { Button } from "@/components/ui/button";
@@ -33,22 +37,41 @@ export function StudentActions({
   groups: { id: number; name: string }[];
 }) {
   const hidden = { id: String(studentId) };
+  const remove = (
+    <ConfirmAction
+      trigger={
+        <Button variant="ghost">
+          <Trash2 aria-hidden data-icon="inline-start" />
+          Удалить
+        </Button>
+      }
+      title="Удалить студента навсегда?"
+      description={`${fullName} будет удалён вместе с оценками, посещаемостью, попытками тестов и учётной записью. Отменить это нельзя; чтобы только скрыть студента, отправьте его в архив.`}
+      confirmLabel="Удалить навсегда"
+      action={deleteStudentAction}
+      hidden={hidden}
+      destructive
+    />
+  );
 
   if (isArchived) {
     return (
-      <ConfirmAction
-        trigger={
-          <Button>
-            <ArchiveRestore aria-hidden data-icon="inline-start" />
-            Восстановить
-          </Button>
-        }
-        title="Восстановить студента?"
-        description={`${fullName} снова появится в списках студентов и групп.`}
-        confirmLabel="Восстановить"
-        action={restoreStudentAction}
-        hidden={hidden}
-      />
+      <>
+        <ConfirmAction
+          trigger={
+            <Button>
+              <ArchiveRestore aria-hidden data-icon="inline-start" />
+              Восстановить
+            </Button>
+          }
+          title="Восстановить студента?"
+          description={`${fullName} снова появится в списках студентов и групп.`}
+          confirmLabel="Восстановить"
+          action={restoreStudentAction}
+          hidden={hidden}
+        />
+        {remove}
+      </>
     );
   }
 
@@ -73,6 +96,7 @@ export function StudentActions({
         action={archiveStudentAction}
         hidden={hidden}
       />
+      {remove}
     </>
   );
 }

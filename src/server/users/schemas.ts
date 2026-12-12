@@ -13,5 +13,7 @@ export const userStatusSchema = z.object({
   status: z.enum(["active", "blocked"], "Неизвестный статус"),
 });
 
+export const userIdSchema = z.object({ userId: requiredId("Не выбран пользователь") });
+
 export type ActivateInput = z.output<typeof activateSchema>;
 export type UserStatusInput = z.output<typeof userStatusSchema>;
