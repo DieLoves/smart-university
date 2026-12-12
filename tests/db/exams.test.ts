@@ -846,3 +846,100 @@ describe("deadline uses the wall clock (final review X5)", () => {
     });
   });
 });
+
+describe("sp_copy_exam (0019)", () => {
+  /** Ещё курс той же дисциплины и семестра в другой группе: у преподавателя w.teacher или у другого. */
+  async function extraCourse(c: PoolClient, w: World, teacherId: number) {
+    await ownerRole(c);
+    const { rows } = await c.query(
+      `INSERT INTO teacher_subjects (teacher_id, subject_id, group_id, period_id, hours)
+       VALUES ($1, $2, $3, $4, 36) RETURNING id`,
+      [teacherId, w.subject.id, w.otherGroup.id, w.period.id],
+    );
+    await appRole(c);
+    return rows[0].id as number;
+  }
+
+  async function copy(c: PoolClient, userId: number, examId: number, courseIds: number[]) {
+    await asActor(c, userId);
+    const { rows } = await c.query(`SELECT sp_copy_exam($1, $2::int[]) AS ids`, [examId, courseIds]);
+    return rows[0].ids as number[];
+  }
+
+  /** Тест без служебных полей, вопросы с ответами по порядку — для сравнения исходника и копии. */
+  async function snapshot(c: PoolClient, examId: number) {
+    const exam = await c.query(
+      `SELECT kind, title, description, opens_at, closes_at, duration_min, max_attempts, pass_percent
+         FROM exams WHERE id = $1`,
+      [examId],
+    );
+    const questions = await c.query(
+      `SELECT q.text, q.type, q.points, q.position,
+              (SELECT json_agg(json_build_object('text', a.text, 'ok', a.is_correct, 'pos', a.position) ORDER BY a.position)
+                 FROM answers a WHERE a.question_id = q.id) AS answers
+         FROM questions q WHERE q.exam_id = $1 ORDER BY q.position`,
+      [examId],
+    );
+    return { ...exam.rows[0], questions: questions.rows };
+  }
+
+  test("a draft is copied with its questions and answers, as a draft authored by the copier", async () => {
+    await appTx(async (c, w) => {
+      const target = await extraCourse(c, w, w.teacher.id);
+      const { exam } = await ready(c, w, { kind: "test", published: false }, [
+        { type: "multiple", points: 2, answers: [true, true, false] },
+        { points: 1 },
+      ]);
+      const [copyId] = await copy(c, w.teacher.userId, exam, [target]);
+      expect(await snapshot(c, copyId)).toEqual(await snapshot(c, exam));
+      const { rows } = await c.query(`SELECT course_id, created_by, published_at FROM exams WHERE id = $1`, [copyId]);
+      expect(rows[0]).toEqual({ course_id: target, created_by: w.teacher.userId, published_at: null });
+    });
+  });
+
+  test("copies of a published test are published", async () => {
+    await appTx(async (c, w) => {
+      const target = await extraCourse(c, w, w.teacher.id);
+      const { exam } = await ready(c, w, {}, [{}, {}]);
+      const ids = await copy(c, w.teacher.userId, exam, [target]);
+      expect(ids).toHaveLength(1);
+      const { rows } = await c.query(`SELECT published_at IS NOT NULL AS published FROM exams WHERE id = $1`, [ids[0]]);
+      expect(rows[0].published).toBe(true);
+    });
+  });
+
+  test("a foreign course refuses the whole copy, nothing is created", async () => {
+    await appTx(async (c, w) => {
+      const own = await extraCourse(c, w, w.teacher.id);
+      // курс другого преподавателя: другая дисциплина в группе исходника
+      await ownerRole(c);
+      const tag = `copy-${Date.now()}`;
+      const subject = (
+        await c.query(`INSERT INTO subjects (name, code, credits, hours) VALUES ($1, $2, 5, 72) RETURNING id`, [`Дисциплина ${tag}`, tag])
+      ).rows[0].id;
+      const foreign = (
+        await c.query(
+          `INSERT INTO teacher_subjects (teacher_id, subject_id, group_id, period_id, hours) VALUES ($1, $2, $3, $4, 36) RETURNING id`,
+          [w.otherTeacher.id, subject, w.group.id, w.period.id],
+        )
+      ).rows[0].id;
+      await appRole(c);
+      const { exam } = await ready(c, w, { kind: "test", published: false });
+      const count = async () => (await c.query(`SELECT count(*)::int AS n FROM exams WHERE course_id IN ($1, $2)`, [own, foreign])).rows[0].n;
+      // свой курс копируется первым (меньший id), чужой обрывает всю операцию
+      expect(own).toBeLessThan(foreign);
+      await rejects(c, () => copy(c, w.teacher.userId, exam, [foreign, own]), /SU_NOT_COURSE_TEACHER/);
+      expect(await count()).toBe(0);
+    });
+  });
+
+  test("the source course itself, an empty list and someone else's test are refused", async () => {
+    await appTx(async (c, w) => {
+      const target = await extraCourse(c, w, w.teacher.id);
+      const { exam } = await ready(c, w, { kind: "test", published: false });
+      await rejects(c, () => copy(c, w.teacher.userId, exam, [w.course.id]), /SU_FORBIDDEN/);
+      await rejects(c, () => copy(c, w.teacher.userId, exam, []), /SU_FORBIDDEN/);
+      await rejects(c, () => copy(c, w.otherTeacher.userId, exam, [target]), /SU_NOT_COURSE_TEACHER/);
+    });
+  });
+});
