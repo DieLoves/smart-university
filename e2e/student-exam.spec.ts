@@ -4,7 +4,8 @@ import { login } from "./helpers";
 // Smoke «студент — сдать экзамен»: демо-студент проходит демо-тест «Входной тест» (без окна и без лимита
 // попыток, вопросы QUESTION_BANKS[0] из src/server/seed-data.ts). Ответы сохраняются на каждое изменение,
 // перезагрузка не теряет ни ответов, ни времени; «Завершить» с пустым вопросом спрашивает подтверждение;
-// результат: 4 балла из 5 = 80 % («Сдано», проходной 60 %); попытка в списке «Мои попытки» на странице курса.
+// результат: 4 балла из 5 = 80 % («Сдано», проходной 60 %), «Верно 3 из 4 вопросов» и разбор по вопросам
+// (четвёртый — «Нет ответа», 0 из 1 балла); попытка в списке «Мои попытки» на странице курса.
 // Тест лежит в курсе «Высшая математика» (группа 0, первый курс в prisma/seed.ts).
 
 /** Секунды по тексту таймера «19:52» / «1:02:05». */
@@ -113,6 +114,13 @@ test("student takes a demo test: answers survive a reload, the timer keeps runni
   await expect(page.getByText("Сдано", { exact: true })).toBeVisible();
   await expect(page.locator("[data-slot=badge]", { hasText: "Завершена" })).toBeVisible();
   await expect(page.getByRole("timer")).toHaveCount(0);
+  await expect(page.getByText("4 из 5 баллов", { exact: true })).toBeVisible();
+  await expect(page.getByText("3 из 4 вопросов", { exact: true })).toBeVisible();
+  const review = page.getByRole("list", { name: "Разбор по вопросам" }).getByRole("listitem");
+  await expect(review).toHaveCount(4);
+  await expect(review.nth(1)).toContainText("ограничения целостности");
+  await expect(review.nth(1)).toContainText("Верно · 2 из 2 баллов");
+  await expect(review.nth(3)).toContainText("Нет ответа · 0 из 1 балла");
 
   // «К курсу» → страница курса; под тестом «Мои попытки»: свежая попытка первой (первую сделал сид).
   await page.getByRole("link", { name: "К курсу", exact: true }).click();
