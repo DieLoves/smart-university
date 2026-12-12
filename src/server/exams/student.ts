@@ -151,6 +151,11 @@ export type AttemptQuestion = {
   points: number;
   /** Без признака верности: ключ теста студенту не отправляется. */
   answers: { answerId: number; text: string }[];
+  /**
+   * Сколько баллов вопрос принёс (v_attempt_question_scores, частичные баллы — 0018); только у закрытой
+   * попытки, пока попытка идёт — null.
+   */
+  earned: number | null;
 };
 
 export type Attempt = {
@@ -241,6 +246,13 @@ export async function getAttempt(studentUserId: number, resultId: number): Promi
   const selected: Record<number, number[]> = {};
   for (const a of r.answers) (selected[a.questionId] ??= []).push(a.answerId);
 
+  const earned = new Map<number, number>();
+  if (r.status !== "in_progress") {
+    const rows = await prisma.$queryRaw<{ question_id: number; earned: number }[]>`
+      SELECT question_id, earned::float8 AS earned FROM v_attempt_question_scores WHERE result_id = ${r.id}`;
+    for (const row of rows) earned.set(row.question_id, row.earned);
+  }
+
   return {
     resultId: r.id,
     examId: r.exam.id,
@@ -263,6 +275,7 @@ export async function getAttempt(studentUserId: number, resultId: number): Promi
       type: q.type as QuestionType,
       points: q.points,
       answers: q.answers.map((a) => ({ answerId: a.id, text: a.text })),
+      earned: r.status === "in_progress" ? null : (earned.get(q.id) ?? 0),
     })),
     selected,
   };

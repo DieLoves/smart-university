@@ -114,7 +114,9 @@ function QuestionFields({ examId, question, state }: { examId: number; question?
       <Field data-invalid={error("answers") ? true : undefined}>
         <FieldLabel id={`${prefix}-answers-label`}>Варианты ответа</FieldLabel>
         <FieldDescription>
-          {type === "single" ? "Отметьте один верный вариант." : "Отметьте все верные варианты."} Пустые строки не сохраняются; нужно от{" "}
+          {type === "single"
+            ? "Отметьте один верный вариант."
+            : "Отметьте все верные варианты. Студент получит долю балла за каждый верный выбор, неверный выбор её снимает."} Пустые строки не сохраняются; нужно от{" "}
           {answerLimits.min} до {answerLimits.max} вариантов.
         </FieldDescription>
         <RadioGroup

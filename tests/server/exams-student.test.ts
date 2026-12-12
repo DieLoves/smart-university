@@ -195,6 +195,21 @@ describe("getAttempt", () => {
     expect(attempt).toMatchObject({ status: "expired", scorePercent: 50, passed: true, remainingMs: 0 });
     expect(attempt!.finishedAt).not.toBeNull();
   });
+
+  it("closed attempt carries points earned per question; an open one does not (0018)", async () => {
+    const { examId, single, multiple } = await publishedExam();
+    const id = await startExam(student, examId);
+    await saveAnswer(student, { resultId: id, questionId: single.id, answerIds: [single.answers[0]] });
+    await saveAnswer(student, { resultId: id, questionId: multiple.id, answerIds: [multiple.answers[0]] });
+    const open = await getAttempt(student.userId, id);
+    expect(open!.questions.map((q) => q.earned)).toEqual([null, null]);
+
+    await finishAttempt(student, id);
+    const done = await getAttempt(student.userId, id);
+    // один верный из двух у вопроса с несколькими ответами — половина балла
+    expect(done!.questions.map((q) => q.earned)).toEqual([1, 0.5]);
+    expect(done!.scorePercent).toBe(75);
+  });
 });
 
 describe("getAttemptClock", () => {
