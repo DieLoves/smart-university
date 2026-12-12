@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireRole } from "@/server/auth/session";
-import { getExamForEdit, getExamResults } from "@/server/exams/queries";
+import { getExamForEdit, getExamResults, listCopyTargets } from "@/server/exams/queries";
 import { EXAM_KIND_LABELS } from "@/server/exams/constants";
 import { localDateOf, localTimeOf } from "@/lib/zoned-time";
 import { spInt, spString, type SP } from "@/lib/search-params";
@@ -12,6 +12,7 @@ import { PageHeader } from "@/components/common/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EditExamDialog, type ExamFormValues } from "../exam-dialog";
 import { formatWindow } from "@/lib/exam-format";
+import { CopyExamDialog } from "./copy-dialog";
 import { ExamTabs, type ExamTabId } from "./exam-tabs";
 import { PublishBar } from "./publish-bar";
 import { QuestionCard } from "./question-card";
@@ -38,7 +39,7 @@ async function BuilderContent({ params, searchParams }: { params: Params; search
   const { id: rawId } = await params;
   const sp = await searchParams;
   const id = spInt({ id: rawId }, "id");
-  const exam = id ? await getExamForEdit(user.id, id) : null;
+  const [exam, targets] = id ? await Promise.all([getExamForEdit(user.id, id), listCopyTargets(user.id, id)]) : [null, null];
   if (!exam) notFound();
 
   const tab: ExamTabId = spString(sp, "tab") === "results" ? "results" : "questions";
@@ -70,7 +71,12 @@ async function BuilderContent({ params, searchParams }: { params: Params; search
             {formatWindow(exam.opensAt, exam.closesAt)}
           </>
         }
-        actions={<EditExamDialog values={values} />}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            {targets && targets.length > 0 ? <CopyExamDialog examId={exam.examId} targets={targets} /> : null}
+            <EditExamDialog values={values} />
+          </div>
+        }
       />
       <PublishBar examId={exam.examId} title={exam.title} status={exam.status} hasAttempts={exam.hasAttempts} />
       <ExamTabs tab={tab}>{tab === "results" ? <ResultsPanel userId={user.id} examId={exam.examId} /> : <QuestionsPanel exam={exam} />}</ExamTabs>

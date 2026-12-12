@@ -1,6 +1,7 @@
 import "server-only";
 import { prisma } from "@/server/db";
 import { byRu } from "@/lib/sort";
+import { periodLabel } from "@/lib/periods";
 import type { AttemptStatus, ExamKind, ExamStatus, QuestionType } from "./constants";
 
 const fullName = (s: { lastName: string; firstName: string; middleName: string | null }) =>
@@ -218,4 +219,30 @@ export async function getExamResults(teacherUserId: number, examId: number): Pro
       }))
       .sort((a, b) => byRu(a.fullName, b.fullName)),
   };
+}
+
+export type CopyTarget = { courseId: number; label: string };
+
+/**
+ * Куда можно скопировать тест (0019): курсы того же преподавателя, кроме курса теста. Сначала тот же
+ * семестр, в нём — та же дисциплина; дальше семестры от новых к старым. Чужой или несуществующий тест → null.
+ */
+export async function listCopyTargets(teacherUserId: number, examId: number): Promise<CopyTarget[] | null> {
+  const rows = await prisma.$queryRaw<{ course_id: number; subject: string; group_name: string; year_start: number; term: string }[]>`
+    SELECT ts.id AS course_id, sb.name AS subject, g.name AS group_name, p.year_start, p.term
+      FROM exams e
+      JOIN teacher_subjects src ON src.id = e.course_id
+      JOIN teachers t ON t.id = src.teacher_id AND t.user_id = ${teacherUserId}
+      JOIN teacher_subjects ts ON ts.teacher_id = t.id AND ts.id <> src.id
+      JOIN subjects sb ON sb.id = ts.subject_id
+      JOIN groups g ON g.id = ts.group_id
+      JOIN academic_periods p ON p.id = ts.period_id
+     WHERE e.id = ${examId}
+     ORDER BY ts.period_id = src.period_id DESC, ts.subject_id = src.subject_id DESC,
+              p.starts_on DESC, sb.name, g.name`;
+  if (rows.length === 0) {
+    const own = await prisma.exam.count({ where: { id: examId, course: { teacher: { userId: teacherUserId } } } });
+    if (own === 0) return null;
+  }
+  return rows.map((r) => ({ courseId: r.course_id, label: `${r.subject} · ${r.group_name} · ${periodLabel(r.year_start, r.term)}` }));
 }

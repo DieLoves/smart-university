@@ -2,7 +2,7 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { withActor, type Actor } from "@/server/db";
 import { FieldRuleError } from "@/server/forms";
-import type { MoveDirection, SaveExamInput, SaveQuestionInput } from "./schemas";
+import type { CopyExamInput, MoveDirection, SaveExamInput, SaveQuestionInput } from "./schemas";
 
 /*
  * Права, неизменяемость теста после первой попытки и заморозку вопросов опубликованного теста проверяет БД
@@ -127,5 +127,17 @@ export async function publishExam(actor: Actor, examId: number): Promise<void> {
 export async function unpublishExam(actor: Actor, examId: number): Promise<void> {
   await withActor(actor, async (tx) => {
     await tx.exam.update({ where: { id: examId }, data: { publishedAt: null } });
+  });
+}
+
+/**
+ * Копирует тест со всеми вопросами в другие курсы (sp_copy_exam, 0019): всё или ничего. Права на курсы,
+ * публикацию копий и запрет копировать в тот же курс проверяет БД. Возвращает id копий.
+ */
+export async function copyExam(actor: Actor, input: CopyExamInput): Promise<number[]> {
+  return withActor(actor, async (tx) => {
+    const [row] = await tx.$queryRaw<{ ids: number[] }[]>`
+      SELECT sp_copy_exam(${input.examId}::int, ${input.courseIds}::int[]) AS ids`;
+    return row.ids;
   });
 }

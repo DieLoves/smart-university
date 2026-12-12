@@ -149,7 +149,22 @@ export const saveAnswerSchema = z.object({
     .pipe(z.array(z.number().int().positive().max(INT4_MAX, "Не выбран ответ")).max(answerLimits.max, "Слишком много ответов")),
 });
 
+/**
+ * Копирование теста в другие курсы (0019): courseIds — id курсов через запятую ("12,15"), как answerIds:
+ * rawForm теряет повторяющиеся поля. Повторы отбрасываются.
+ */
+export const copyExamSchema = z.object({
+  examId: requiredId("Не выбран тест"),
+  courseIds: z
+    .string({ error: "Выберите хотя бы одну группу" })
+    .trim()
+    .regex(/^\d+(,\d+)*$/, "Выберите хотя бы одну группу")
+    .transform((v) => [...new Set(v.split(",").map(Number))])
+    .pipe(z.array(z.number().int().positive().max(INT4_MAX, "Выберите хотя бы одну группу")).min(1, "Выберите хотя бы одну группу")),
+});
+
 export type SaveAnswerInput = z.output<typeof saveAnswerSchema>;
+export type CopyExamInput = z.output<typeof copyExamSchema>;
 export type SaveExamInput = z.output<typeof saveExamSchema>;
 export type SaveQuestionInput = z.output<typeof saveQuestionSchema>;
 export type MoveDirection = z.output<typeof moveQuestionSchema>["direction"];

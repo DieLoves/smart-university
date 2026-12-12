@@ -3,8 +3,9 @@
 import { redirect } from "next/navigation";
 import { teacherAction } from "@/server/role-action";
 import type { FormState } from "@/server/forms";
-import { examIdSchema, moveQuestionSchema, questionIdSchema, saveExamSchema, saveQuestionSchema } from "./schemas";
-import { deleteExam, deleteQuestion, moveQuestion, publishExam, saveExam, saveQuestion, unpublishExam } from "./service";
+import { plural } from "@/lib/format";
+import { copyExamSchema, examIdSchema, moveQuestionSchema, questionIdSchema, saveExamSchema, saveQuestionSchema } from "./schemas";
+import { copyExam, deleteExam, deleteQuestion, moveQuestion, publishExam, saveExam, saveQuestion, unpublishExam } from "./service";
 
 const REVALIDATE = ["/teacher/exams", "/student/courses"];
 
@@ -91,6 +92,20 @@ export async function unpublishExamAction(_prev: FormState, formData: FormData):
     formData,
     run: (actor, { id }) => unpublishExam(actor, id),
     success: "Публикация снята",
+    revalidate: REVALIDATE,
+  });
+}
+
+export async function copyExamAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  return teacherAction({
+    operation: "save",
+    schema: copyExamSchema,
+    formData,
+    run: async (actor, data) => {
+      const n = (await copyExam(actor, data)).length;
+      return `${plural(n, ["Создана", "Созданы", "Создано"])} ${n} ${plural(n, ["копия", "копии", "копий"])}`;
+    },
+    success: "Копии созданы",
     revalidate: REVALIDATE,
   });
 }

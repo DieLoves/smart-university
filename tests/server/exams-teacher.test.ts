@@ -2,8 +2,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma, withActor, type Actor } from "@/server/db";
 import { parseDbError } from "@/server/db-errors";
 import { writeErrorState } from "@/server/forms";
-import { getExamForEdit, getExamResults, listMyExams } from "@/server/exams/queries";
-import { saveQuestionSchema, saveExamSchema } from "@/server/exams/schemas";
+import { getExamForEdit, getExamResults, listCopyTargets, listMyExams } from "@/server/exams/queries";
+import { copyExamSchema, saveQuestionSchema, saveExamSchema } from "@/server/exams/schemas";
 import {
   deleteExam,
   deleteQuestion,
@@ -13,7 +13,7 @@ import {
   saveQuestion,
   unpublishExam,
 } from "@/server/exams/service";
-import { saveExamAction, saveQuestionAction } from "@/server/exams/actions";
+import { copyExamAction, saveExamAction, saveQuestionAction } from "@/server/exams/actions";
 import { ownerPool } from "../db/client";
 import { makeWorld, removeWorlds, type World } from "../db/factory";
 
@@ -26,6 +26,8 @@ let w: World;
 let w2: World;
 let teacher: Actor;
 let otherTeacher: Actor;
+/** Второй курс w.teacher: та же дисциплина и семестр, группа w.otherGroup — цель копирования (0019). */
+let extraCourse: number;
 
 const examInput = (over: Partial<Parameters<typeof saveExam>[1]> = {}) => ({
   courseId: w.course.id,
@@ -52,6 +54,12 @@ beforeAll(async () => {
     await c.query("BEGIN");
     w = await makeWorld(c);
     w2 = await makeWorld(c);
+    extraCourse = (
+      await c.query(
+        `INSERT INTO teacher_subjects (teacher_id, subject_id, group_id, period_id, hours) VALUES ($1, $2, $3, $4, 36) RETURNING id`,
+        [w.teacher.id, w.subject.id, w.otherGroup.id, w.period.id],
+      )
+    ).rows[0].id;
     await c.query("COMMIT");
   } catch (e) {
     await c.query("ROLLBACK");
@@ -69,7 +77,7 @@ afterAll(async () => {
   try {
     await c.query("BEGIN");
     await c.query("SET LOCAL session_replication_role = replica");
-    const courses = [w.course.id, w2.course.id];
+    const courses = [w.course.id, w2.course.id, extraCourse];
     const users = [w, w2].flatMap((x) => [x.adminUserId, x.teacher.userId, x.otherTeacher.userId, ...x.students.map((s) => s.userId)]);
     const exams = "SELECT id FROM exams WHERE course_id = ANY($1)";
     const results = `SELECT id FROM exam_results WHERE exam_id IN (${exams})`;
@@ -84,6 +92,8 @@ afterAll(async () => {
           AND table_name IN ('exams', 'questions', 'answers', 'exam_results', 'exam_result_answers')`,
       [users],
     );
+    await c.query(`DELETE FROM audit_logs WHERE table_name = 'teacher_subjects' AND record_id = $1`, [extraCourse]);
+    await c.query(`DELETE FROM teacher_subjects WHERE id = $1`, [extraCourse]);
     await removeWorlds(c, [w, w2]);
     await c.query("COMMIT");
   } catch (e) {
@@ -388,5 +398,48 @@ describe("queries", () => {
     const listed = (await listMyExams(w.teacher.userId)).find((e) => e.examId === exam)!;
     expect(listed).toMatchObject({ attempts: 2, avgScore: 50 });
     expect((await getExamForEdit(w.teacher.userId, exam))!.hasAttempts).toBe(true);
+  });
+});
+
+describe("copy to other groups (0019)", () => {
+  it("listCopyTargets: own courses except the source; a foreign exam → null", async () => {
+    const exam = await newExam();
+    const targets = await listCopyTargets(w.teacher.userId, exam);
+    expect(targets!.map((t) => t.courseId)).toEqual([extraCourse]);
+    expect(targets![0].label).toMatch(/ · .+ · /);
+    expect(await listCopyTargets(w.otherTeacher.userId, exam)).toBeNull();
+  });
+
+  it("copyExamSchema: comma-separated ids, at least one", () => {
+    expect(copyExamSchema.parse({ examId: "3", courseIds: "5,7,5" })).toEqual({ examId: 3, courseIds: [5, 7] });
+    const empty = copyExamSchema.safeParse({ examId: "3", courseIds: "" });
+    expect(empty.success).toBe(false);
+    expect(empty.error!.issues[0].message).toBe("Выберите хотя бы одну группу");
+  });
+
+  it("copyExamAction copies a published test with its questions; a foreign course is refused", async () => {
+    const exam = await newExam({ title: "Копируемый" });
+    await newQuestion(exam, [true, false]);
+    await newQuestion(exam, [false, true]);
+    await publishExam(teacher, exam);
+
+    const fd = new FormData();
+    fd.set("examId", String(exam));
+    fd.set("courseIds", String(extraCourse));
+    const state = await copyExamAction({}, fd);
+    expect(state).toEqual({ ok: true, message: "Создана 1 копия" });
+
+    const copies = await prisma.exam.findMany({ where: { courseId: extraCourse, title: "Копируемый" }, include: { questions: { include: { answers: true } } } });
+    expect(copies).toHaveLength(1);
+    expect(copies[0].publishedAt).not.toBeNull();
+    expect(copies[0].questions.map((q) => q.answers.map((a) => a.isCorrect))).toEqual([
+      [true, false],
+      [false, true],
+    ]);
+
+    fd.set("courseIds", String(w2.course.id));
+    const refused = await copyExamAction({}, fd);
+    expect(refused.ok).toBeFalsy();
+    expect(await suCode(() => withActor(teacher, (tx) => tx.$queryRaw`SELECT sp_copy_exam(${exam}::int, ${[w2.course.id]}::int[])`))).toBe("SU_NOT_COURSE_TEACHER");
   });
 });
