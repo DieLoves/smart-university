@@ -37,7 +37,7 @@ bun run dev                   # или bun run build && bun run start; сайт 
 | 9 | Минимум 5 триггеров | 51 триггер; живьём: конфликт расписания, оценка по чужому курсу, уведомление о низком балле | `bun run db:demo 06` или `demo-output/06_audit_and_triggers.txt` | 2 мин |
 | 10 | Используются индексы и транзакции | `EXPLAIN (ANALYZE)` поиска по ФИО: 25,8 мс → 0,25 мс; транзакции: `COMMIT`, `ROLLBACK`, `SAVEPOINT` | `bun run db:demo 04`, `bun run db:demo 02` | 2 мин |
 | 11 | Продемонстрированы права доступа пользователей СУБД | роли `su_app`, `su_admin`, `su_teacher`, `su_reader`, `t_demo1`; преподаватель не удаляет студентов и не ставит оценки по чужому курсу | `bun run db:demo 01` / `demo-output/01_users_and_privileges.txt` | 2 мин |
-| 12 | Создана резервная копия и проверено восстановление | `bun run db:backup`, затем `bun run db:restore:check`: числа строк всех таблиц совпадают, `OK` | терминал; `backups/smartuni-20261210.dump` | 2 мин |
+| 12 | Создана резервная копия и проверено восстановление | `bun run db:backup`, затем `bun run db:restore:check`: числа строк всех таблиц совпадают, `OK` | терминал; свежий `backups/smartuni-ГГГГММДД.dump` (в репозитории копий нет) | 2 мин |
 | 13 | Подготовлены SQL-скрипты и исходный код | `prisma/migrations/0001…0020`, `docs/db/schema.sql`, `db/admin`, `db/demo`, репозиторий | репозиторий | 1 мин |
 | 14 | Подготовлены документация и презентация | `README.md`, `docs/user-guide.md`, `docs/admin-guide.md`, `docs/testing-report.md` | репозиторий, презентация | 1 мин |
 

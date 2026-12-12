@@ -144,8 +144,9 @@ bun run db:backup
 (`PG_TOOLS=local|docker` принудительно выбирает режим). Пароль передаётся только через переменную
 окружения `PGPASSWORD` и нигде не печатается.
 
-Готовая копия для сдачи лежит в репозитории: `backups/smartuni-20261210.dump` (≈2,8 МБ, 71 МБ в
-распакованном виде: демо-набор и 5000 нагрузочных студентов).
+Копии в репозиторий не кладутся (`backups/*.dump` в `.gitignore`): в них журнал входов с IP-адресами.
+Копию для показа создают командой выше на месте; с демо-набором и 5000 нагрузочных студентов она занимает
+≈2,8 МБ (71 МБ в распакованном виде).
 
 Текстовый вариант (читаемый SQL) — схема без данных уже лежит в [db/schema.sql](db/schema.sql); полную
 копию в виде SQL можно получить так:
@@ -158,7 +159,7 @@ docker compose exec -T db pg_dump -U su_owner --no-owner --no-privileges smartun
 
 ```bash
 bun run db:restore:check                      # последний файл из backups/
-bun run db:restore:check backups/smartuni-20261210.dump
+bun run db:restore:check backups/smartuni-20261212.dump   # конкретный файл
 bun run db:restore:check --keep               # оставить базу smartuni_restore для осмотра
 ```
 
@@ -174,8 +175,8 @@ bun run db:restore:check --keep               # оставить базу smartu
 2. Создайте пустую базу (под `su_owner`):
    `docker compose exec -T db psql -U su_owner -d postgres -c "CREATE DATABASE smartuni_new OWNER su_owner"`.
 3. Восстановите копию:
-   `docker compose exec -T db pg_restore -U su_owner -d smartuni_new --no-owner < backups/smartuni-20261210.dump`
-   (без Docker: `pg_restore -U su_owner -d smartuni_new backups/smartuni-20261210.dump`).
+   `docker compose exec -T db pg_restore -U su_owner -d smartuni_new --no-owner < backups/smartuni-ГГГГММДД.dump`
+   (без Docker: `pg_restore -U su_owner -d smartuni_new backups/smartuni-ГГГГММДД.dump`).
 4. Проверьте данные: `SELECT count(*) FROM students;` и т. д.; либо повторите шаг 5.2.
 5. Переключите приложение: переименуйте базы
    (`ALTER DATABASE smartuni RENAME TO smartuni_old; ALTER DATABASE smartuni_new RENAME TO smartuni;` при

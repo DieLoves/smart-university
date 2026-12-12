@@ -97,7 +97,7 @@ bun run dev              # http://localhost:3000
 | [docs/specs/smart-university.md](docs/specs/smart-university.md) | спецификация проекта |
 | [docs/plans/](docs/plans/) | планы волн разработки |
 | `prisma/migrations/` | SQL-миграции 0001–0020: источник всех SQL-объектов |
-| `backups/` | резервная копия базы для сдачи |
+| `backups/` | резервные копии `bun run db:backup` (в репозиторий не попадают: в копии журнал входов с IP-адресами) |
 
 ## Структура репозитория
 
